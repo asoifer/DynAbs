@@ -1,22 +1,31 @@
-﻿using Microsoft.CodeAnalysis.CSharp;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 
 namespace DynAbs.Tracing
 {
+    /// <summary>
+    /// Discards the loop iterations that would repeat the last processed one. The decision is taken when the condition of the loop is entered,
+    /// because only then the previous iteration has been processed completely.
+    /// </summary>
     public class LOTraceReceiver : ITraceReceiver
     {
-        IAliasingSolver solver;
-        StackTraceReceiver traceReceiver;
-        public List<TraceInfo> Past;
-        public IDictionary<TraceInfo, int> LastLoopPosition;
-        public TraceInfo tmpNextStmt;
+        class OpenLoop
+        {
+            public TraceInfo Id;
+            // Position in the history of the first event of the current iteration, or null if it isn't known.
+            public int? IterationStart;
+        }
+
+        readonly StackTraceReceiver traceReceiver;
+        readonly Stack<OpenLoop> openLoops = new Stack<OpenLoop>();
+        // Events since the current iteration of the outermost loop started, including the discarded ones.
+        readonly List<TraceInfo> history = new List<TraceInfo>();
 
         #region TESTING VALUES
-        public long SkippedCounter { get { return LoopsData.Values.Sum(x => x.Skipped); } }
+        public long ReceivedCounter { get; private set; }
+        public long SkippedCounter { get { return LoopsData.Values.Sum(x => (long)x.Skipped); } }
         // For each iteration we look how many times we're skipping and how many times we're not skipping
         // If not, we want to know if the reason was the trace or the convergence of the PTG
         // If yes, we want to know how many iterations and the trace lenght
@@ -30,6 +39,7 @@ namespace DynAbs.Tracing
             public int NoCounter { get { return NoForConvergence + NoForDifferentTrace; } }
             public int NotSkipped { get { return NotSkippedForConvergence + NotSkippedForDifferentTrace; } }
 
+            // The traces are compared only after converging, so these iterations may also have a different trace.
             public int NoForConvergence = 0;
             public int NoForDifferentTrace = 0;
             public int NotSkippedForConvergence = 0;
@@ -37,12 +47,9 @@ namespace DynAbs.Tracing
         }
         #endregion
 
-        public LOTraceReceiver(IAliasingSolver solver, string traceInput)
+        public LOTraceReceiver(string traceInput)
         {
-            this.solver = solver;
             traceReceiver = new StackTraceReceiver(traceInput);
-            Past = new List<TraceInfo>();
-            LastLoopPosition = new Dictionary<TraceInfo, int>();
         }
 
         public void StartReceivingTrace()
@@ -57,96 +64,103 @@ namespace DynAbs.Tracing
 
         public TraceInfo Next()
         {
-            var retValue = ObserveNext();
-            traceReceiver.Next();
-            tmpNextStmt = null;
-
-            Past.Add(retValue);
-            if (retValue != null &&
-                retValue.TraceType == TraceType.EnterCondition &&
-                ControlManagement.IsLoopStatement(GetStatement(retValue)))
-            { 
-                LastLoopPosition[retValue] = Past.Count - 1;
-                if (!LoopsData.ContainsKey(retValue))
-                    LoopsData[retValue] = new LoopData();
+            var info = traceReceiver.Next();
+            if (info != null)
+            {
+                ReceivedCounter++;
+                if (openLoops.Count > 0)
+                    history.Add(info);
             }
-
-            //if (SkippedCounter > 0 && SkippedCounter % 50000 == 0)
-            //    Console.WriteLine("Skipped " + SkippedCounter + " lines, " + DateTime.Now.ToString("HH:mm"));
-
-            return retValue;
+            return info;
         }
 
         public TraceInfo ObserveNext()
         {
-            if (tmpNextStmt != null)
-                return tmpNextStmt;
-
-            var mainNext = traceReceiver.ObserveNext();
-            while (mainNext != null &&
-                LastLoopPosition.ContainsKey(mainNext) &&
-                mainNext.TraceType == TraceType.EnterCondition && 
-                ControlManagement.IsLoopStatement(GetStatement(mainNext)))
-            {
-                var queue = new Queue<TraceInfo>();
-                var methodsBalance = 0;
-                var i = LastLoopPosition[mainNext];
-                for (; i < Past.Count; i++)
-                {
-                    var next = traceReceiver.Next();
-                    queue.Enqueue(next);
-                    if (!next.Equals(Past[i]))
-                    {
-                        traceReceiver.ReturnToBuffer(queue);
-                        break;
-                    }
-
-                    if (next.TraceType == TraceType.EnterMethod ||
-                        next.TraceType == TraceType.EnterStaticMethod ||
-                        next.TraceType == TraceType.EnterConstructor ||
-                        next.TraceType == TraceType.EnterStaticConstructor)
-                        methodsBalance++;
-                    if (next.TraceType == TraceType.EnterFinalFinally)
-                        methodsBalance--;
-                }
-                // Here we know if the next trace is equal or not. We just want to know if this has converged or not.
-                var dataInstance = LoopsData[mainNext];
-
-                if (i == Past.Count && solver.Converged() && methodsBalance == 0)
-                {
-                    dataInstance.YesCounter++;
-                    dataInstance.Skipped += queue.Count;
-
-                    Past.AddRange(queue);
-                    LastLoopPosition[mainNext] = i;
-
-                    mainNext = traceReceiver.ObserveNext();
-                }
-                else
-                {
-                    if (i == Past.Count)
-                    {
-                        dataInstance.NoForConvergence++;
-                        dataInstance.NotSkippedForConvergence += queue.Count;
-
-                        traceReceiver.ReturnToBuffer(queue);
-                    }
-                    else
-                    {
-                        dataInstance.NoForDifferentTrace++;
-                        dataInstance.NotSkippedForDifferentTrace += queue.Count;
-                    }
-                    break;
-                }
-            }
-            tmpNextStmt = mainNext;
-            return mainNext;
+            return traceReceiver.ObserveNext();
         }
 
         public void StopReceiving()
         {
             traceReceiver.StopReceiving();
         }
+
+        #region Loops
+        /// <param name="upToDate">False if there are received events that haven't been processed yet</param>
+        public void EnterLoop(TraceInfo loop, bool upToDate)
+        {
+            openLoops.Push(new OpenLoop() { Id = loop, IterationStart = upToDate ? history.Count : (int?)null });
+            LoopsData.TryAdd(loop, new LoopData());
+        }
+
+        /// <summary>
+        /// Starts a new iteration of the innermost loop, after discarding the next ones if the last one converged and they are equal to it.
+        /// </summary>
+        /// <returns>True if at least one iteration was discarded</returns>
+        public bool NextLoopIteration(bool converged, bool upToDate)
+        {
+            var loop = openLoops.Peek();
+            var skipped = false;
+            if (upToDate && loop.IterationStart.HasValue)
+            {
+                if (converged)
+                    skipped = SkipRepetitions(loop);
+                else
+                {
+                    LoopsData[loop.Id].NoForConvergence++;
+                    LoopsData[loop.Id].NotSkippedForConvergence += history.Count - loop.IterationStart.Value;
+                }
+            }
+
+            if (openLoops.Count == 1)
+                history.Clear();
+            loop.IterationStart = upToDate ? history.Count : (int?)null;
+            return skipped;
+        }
+
+        public void ExitLoop()
+        {
+            openLoops.Pop();
+            if (openLoops.Count == 0)
+                history.Clear();
+        }
+
+        bool SkipRepetitions(OpenLoop loop)
+        {
+            var data = LoopsData[loop.Id];
+            var iteration = history.GetRange(loop.IterationStart.Value, history.Count - loop.IterationStart.Value);
+            var skipped = false;
+            while (true)
+            {
+                var read = new Queue<TraceInfo>();
+                var equal = 0;
+                while (equal < iteration.Count)
+                {
+                    var next = traceReceiver.Next();
+                    if (next == null)
+                        break;
+                    read.Enqueue(next);
+                    if (!next.Equals(iteration[equal]))
+                        break;
+                    equal++;
+                }
+
+                if (equal < iteration.Count)
+                {
+                    traceReceiver.ReturnToBuffer(read);
+                    data.NoForDifferentTrace++;
+                    data.NotSkippedForDifferentTrace += equal;
+                    return skipped;
+                }
+
+                skipped = true;
+                data.YesCounter++;
+                data.Skipped += iteration.Count;
+                ReceivedCounter += iteration.Count;
+                if (openLoops.Count > 1)
+                    history.AddRange(iteration);
+            }
+        }
+        #endregion
 
         Stmt GetStatement(TraceInfo traceInfo)
         {

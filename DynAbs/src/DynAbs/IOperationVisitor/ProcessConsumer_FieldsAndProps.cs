@@ -36,7 +36,8 @@ namespace DynAbs
         SyntaxNode _methodNode;
         int _currentFileId;
         IDictionary<CSharpSyntaxNode, Term> _foreachHubsDictionary = new Dictionary<CSharpSyntaxNode, Term>();
-        IDictionary<Stmt, bool> _enterLoopSet = new Dictionary<Stmt, bool>();
+        // From the outermost loop of this method to the innermost one
+        Stack<OpenLoop> _openLoops = new Stack<OpenLoop>();
         Term yieldReturnValuesContainer = null;
         Term temporaryConditionalAccessTerm = null;
         Term temporarySwitchTerm = null;

@@ -396,18 +396,49 @@ public class Broker : IBroker
         return DependencyGraph.GetSlices();
     }
 
+    #region Loops
+    // State outside the solver when the current iteration of each open loop started
+    readonly Stack<(ulong GraphRevision, int Slices, ControlSnapshot Control)> iterationStarts = new();
+
     public void EnterLoop()
     {
         Solver.EnterLoop();
+        if (UserConfiguration.LoopsOptimizationEnabled)
+            iterationStarts.Push(CurrentIterationState());
     }
+
     public void NextLoopIteration()
     {
         Solver.NextLoopIteration();
+        if (UserConfiguration.LoopsOptimizationEnabled)
+        {
+            iterationStarts.Pop();
+            iterationStarts.Push(CurrentIterationState());
+        }
     }
+
     public void ExitLoop()
     {
         Solver.ExitLoop();
+        if (UserConfiguration.LoopsOptimizationEnabled)
+            iterationStarts.Pop();
     }
+
+    public bool Converged()
+    {
+        if (iterationStarts.Count == 0)
+            return false;
+        var start = iterationStarts.Peek();
+        // After a slice the next criterion may be in the same loop
+        return start.GraphRevision == DependencyGraph.Revision &&
+            start.Slices == SlicesSummaryData.Count &&
+            Solver.Converged() &&
+            start.Control.SameAs(ControlManagement.TakeSnapshot());
+    }
+
+    (ulong, int, ControlSnapshot) CurrentIterationState() =>
+        (DependencyGraph.Revision, SlicesSummaryData.Count, ControlManagement.TakeSnapshot());
+    #endregion
 
     public void PrintCallGraph(string path)
     {

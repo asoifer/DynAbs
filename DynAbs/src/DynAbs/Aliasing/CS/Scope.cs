@@ -13,6 +13,9 @@ namespace DynAbs.Aliasing.CS
         PointsTo :: var → Set<PtgNode>
         */
 
+        // Shares the numbering of the vertices, to know which of them already existed at a given moment.
+        public readonly int Birth = Globals.NextPtgVertexID++;
+
         public Dictionary<Field, IntSetWithData> LastDefs = new Dictionary<Field, IntSetWithData>();
         public Dictionary<Field, Dictionary<TypeKind, HashSet<PtgVertex>>> PointsTo = new Dictionary<Field, Dictionary<TypeKind, HashSet<PtgVertex>>>();
 
