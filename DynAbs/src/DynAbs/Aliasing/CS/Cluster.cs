@@ -19,6 +19,8 @@ namespace DynAbs.Aliasing.CS
         public bool Single = true;
         // Objects (vertices) merged into this cluster.
         public uint Objects = 1;
+        // ID of the oldest vertex merged into this cluster.
+        public int Birth;
 
         public HashSet<TypeKind> TypeKinds = new HashSet<TypeKind>();
 
@@ -102,6 +104,44 @@ namespace DynAbs.Aliasing.CS
             // General (esto está yendo por afuera)
             this.Single = this.Single && other.Single;
             this.TypeKinds.UnionWith(other.TypeKinds);
+        }
+
+        /// <summary>
+        /// Returns true if <see cref="Union"/> with the other cluster wouldn't change this one
+        /// </summary>
+        public bool Covers(Cluster other)
+        {
+            var oneType = Globals.optimize_types && this.IsHavocRegion;
+            if (!oneType && !other.TypeKinds.IsSubsetOf(this.TypeKinds))
+                return false;
+
+            foreach (var ld in other.LastDefs)
+            {
+                var fields = oneType ? this.LastDefs.Single().Value : this.LastDefs.GetValueOrDefault(ld.Key);
+                if (fields == null || !ld.Value.All(x => fields.TryGetValue(x.Key, out var current) && x.Value.IsSubsetOf(current)))
+                    return false;
+            }
+
+            foreach (var t in other.Targets)
+            {
+                var fields = oneType ? this.Targets.Single().Value : this.Targets.GetValueOrDefault(t.Key);
+                if (fields == null)
+                    return false;
+                foreach (var f in t.Value)
+                {
+                    if (!fields.TryGetValue(f.Key, out var types))
+                        return false;
+                    foreach (var t2 in f.Value)
+                    {
+                        if (!types.TryGetValue(t2.Key, out var current))
+                            return false;
+                        if (!t2.Value.All(x => current.Contains(x.Find())) &&
+                            !CSUtils.CreateReferenceComparedPTGHashSet(t2.Value.Select(x => x.Find())).IsSubsetOf(current.Select(x => x.Find())))
+                            return false;
+                    }
+                }
+            }
+            return true;
         }
 
         public void UnionIfHavocRegion(Cluster other)

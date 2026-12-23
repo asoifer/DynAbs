@@ -18,5 +18,6 @@ namespace DynAbs
         void Continue();
         void StmtToDgVtx(Stmt stmt, uint vtx);
         void PrintCallGraph(string path);
+        ControlSnapshot TakeSnapshot();
     }
 }

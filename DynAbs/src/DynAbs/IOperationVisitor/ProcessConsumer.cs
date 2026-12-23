@@ -158,7 +158,15 @@ namespace DynAbs
             if (enterMethodStatement.TraceType == TraceType.BaseCall)
                 GetNextStatement(TraceType.EnterConstructor);
 
-            BodyConsume();
+            try
+            {
+                BodyConsume();
+            }
+            finally
+            {
+                while (_openLoops.Count > 0)
+                    ExitInnermostLoop();
+            }
             return true;
         }
 
@@ -923,13 +931,7 @@ namespace DynAbs
         {
             _broker.EnterCondition(statement);
             if (DynAbs.ControlManagement.IsLoopStatement(statement))
-                if (!_enterLoopSet.ContainsKey(statement))
-                {
-                    _enterLoopSet.Add(statement, _broker.EnterStaticMode());
-                    _broker.EnterLoop();
-                }
-                else
-                    _broker.NextLoopIteration();
+                EnterLoopIteration(statement);
 
             //var nextStmt = ObserveNextStatement();
             //if (statement.CSharpSyntaxNode is SwitchStatementSyntax && 
@@ -960,18 +962,54 @@ namespace DynAbs
         {
             if (DynAbs.ControlManagement.IsLoopStatement(statement))
             {
-                var tobj = _enterLoopSet.Where(x => x.Key.FileId == statement.FileId &&
-                                x.Key.SpanStart == statement.SpanStart && x.Key.SpanEnd == statement.SpanEnd).FirstOrDefault();
-                // Se puede aplicar porque la key es string, nullable
-                if (tobj.Key != null)
+                var isOpen = _openLoops.Any(x => x.Statement.Equals(statement));
+                while (isOpen)
                 {
-                    if (tobj.Value)
-                        _broker.ExitStaticMode();
-                    _enterLoopSet.Remove(tobj.Key);
-                    _broker.ExitLoop();
+                    isOpen = !_openLoops.Peek().Statement.Equals(statement);
+                    ExitInnermostLoop();
                 }
             }
         }
+
+        void EnterLoopIteration(Stmt statement)
+        {
+            if (!_openLoops.Any(x => x.Statement.Equals(statement)))
+            {
+                _openLoops.Push(new OpenLoop() { Statement = statement, EnteredStaticMode = _broker.EnterStaticMode(), StateAtStart = StateBetweenIterations });
+                _broker.EnterLoop();
+                _traceConsumer.EnterLoop(statement);
+                return;
+            }
+
+            while (!_openLoops.Peek().Statement.Equals(statement))
+                ExitInnermostLoop();
+
+            var converged = _broker.Converged() && _openLoops.Peek().StateAtStart.Equals(StateBetweenIterations);
+            // The flag was set by looking at the next statement, which may have been discarded
+            if (_traceConsumer.NextLoopIteration(converged))
+                _broker.SliceCriteriaReached = _traceConsumer.SliceCriteriaReached();
+            _broker.NextLoopIteration();
+            _openLoops.Peek().StateAtStart = StateBetweenIterations;
+        }
+
+        void ExitInnermostLoop()
+        {
+            if (_openLoops.Pop().EnteredStaticMode)
+                _broker.ExitStaticMode();
+            _broker.ExitLoop();
+            _traceConsumer.ExitLoop();
+        }
+
+        class OpenLoop
+        {
+            public Stmt Statement;
+            public bool EnteredStaticMode;
+            public (Term, Term, bool, bool, int) StateAtStart;
+        }
+
+        // What an iteration can leave to the next one in this object. The other fields are always set before they are read
+        (Term, Term, bool, bool, int) StateBetweenIterations =>
+            (ExceptionTerm, yieldReturnValuesContainer, _rv_assigned, _returnPostponed, _usingStack.Count);
 
         void AssignRV(Term term)
         {

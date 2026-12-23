@@ -131,6 +131,29 @@ namespace DynAbs
             Stack.Push(stmt);
         }
 
+        #region Loops
+        public void EnterLoop(Stmt loop)
+        {
+            (_traceReceiver as LOTraceReceiver)?.EnterLoop(new TraceInfo()
+            {
+                FileId = loop.FileId,
+                SpanStart = loop.SpanStart,
+                SpanEnd = loop.SpanEnd,
+                TraceType = loop.TraceType
+            }, buffer.Count == 0);
+        }
+
+        public bool NextLoopIteration(bool converged)
+        {
+            return (_traceReceiver as LOTraceReceiver)?.NextLoopIteration(converged, buffer.Count == 0) == true;
+        }
+
+        public void ExitLoop()
+        {
+            (_traceReceiver as LOTraceReceiver)?.ExitLoop();
+        }
+        #endregion
+
         #region Utilities
         Stmt GetStatement(TraceInfo traceInfo)
         {

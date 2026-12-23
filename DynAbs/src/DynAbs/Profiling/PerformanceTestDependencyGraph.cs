@@ -52,6 +52,7 @@ namespace DynAbs
         }
 
         public uint VertexCount => dg.VertexCount;
+        public ulong Revision => dg.Revision;
         public uint EdgeCount => dg.EdgeCount;
 
         public void PrintGraph(string writeToFile)

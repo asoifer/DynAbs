@@ -35,6 +35,7 @@ class SubsumedDependencyGraph : IDependencyGraph
     DependencyGraphStmtDescriptor dgStmtDescriptor = new DependencyGraphStmtDescriptor();
     IDictionary<string, string> vertexNameToVertexLabel = new Dictionary<string, string>();
     public uint CriteriaVertex { get; set; }
+    public ulong Revision { get; private set; }
     uint lastVertexAdded;
     #endregion
 
@@ -118,7 +119,9 @@ class SubsumedDependencyGraph : IDependencyGraph
         }
 
         // Actualizamos la estructura que indica que el statement está representado por este vértice
-        stmtToRepresentingVertices[stmtBeingTreated].Add(committingVertex);
+        // Un vértice nuevo siempre pasa por acá, porque todavía no representaba a ningún statement
+        if (stmtToRepresentingVertices[stmtBeingTreated].Add(committingVertex))
+            Revision++;
 
         Debug.Assert(committingVertex != 0);
 
