@@ -20,7 +20,6 @@ public class DynamicDependencyGraph : IDependencyGraph
     private readonly IDictionary<string, string> vertexNameToVertexLabel = new Dictionary<string, string>();
     private uint lastVertexAdded;
     public uint CriteriaVertex { get; set; }
-    public ulong Revision { get; private set; }
 
     // 1 is for EXTERNAL, nextId() begins in 2.
     // External is defined in DependencyGraphStmtDescriptor.
@@ -49,7 +48,6 @@ public class DynamicDependencyGraph : IDependencyGraph
     #region AddVertex
     public uint AddVertex(Stmt stmtBeingTreated, ISet<uint> dependenciesBeingAdded)
     {
-        Revision++;
         dgStmtDescriptor.UpdateStmtOcurrence(stmtBeingTreated);
         var committingVertex = nextId();
         var name = dgStmtDescriptor.VertexNameForStmt(stmtBeingTreated);

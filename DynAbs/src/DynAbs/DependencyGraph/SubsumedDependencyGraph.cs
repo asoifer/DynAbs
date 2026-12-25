@@ -34,7 +34,6 @@ class SubsumedDependencyGraph : IDependencyGraph
     DependencyGraphStmtDescriptor dgStmtDescriptor = new DependencyGraphStmtDescriptor();
     IDictionary<string, string> vertexNameToVertexLabel = new Dictionary<string, string>();
     public uint CriteriaVertex { get; set; }
-    public ulong Revision { get; private set; }
     uint lastVertexAdded;
     #endregion
 
@@ -73,7 +72,6 @@ class SubsumedDependencyGraph : IDependencyGraph
             reachableStmts.Add(committingVertex, reachables);
             vertexByReachableStmts.Add(reachables, committingVertex);
             UpdateQuikGraph(stmtBeingTreated, WithoutCovered(dependenciesBeingAdded), committingVertex);
-            Revision++;
         }
 
         lastVertexAdded = committingVertex;
