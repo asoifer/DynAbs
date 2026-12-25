@@ -397,8 +397,9 @@ public class Broker : IBroker
     }
 
     #region Loops
-    // State outside the solver when the current iteration of each open loop started
-    readonly Stack<(ulong GraphRevision, int Slices, ControlSnapshot Control)> iterationStarts = new();
+    // State outside the solver when the current iteration of each open loop started.
+    // The dependency graph isn't part of it: if the rest is the same, repeating the iteration adds nothing reachable to it
+    readonly Stack<(int Slices, ControlSnapshot Control)> iterationStarts = new();
 
     public void EnterLoop()
     {
@@ -430,14 +431,14 @@ public class Broker : IBroker
             return false;
         var start = iterationStarts.Peek();
         // After a slice the next criterion may be in the same loop
-        return start.GraphRevision == DependencyGraph.Revision &&
-            start.Slices == SlicesSummaryData.Count &&
+        return start.Slices == SlicesSummaryData.Count &&
             Solver.Converged() &&
+            // In a do-while, the condition of an iteration controls the next one, and the solver doesn't know it
             start.Control.SameAs(ControlManagement.TakeSnapshot());
     }
 
-    (ulong, int, ControlSnapshot) CurrentIterationState() =>
-        (DependencyGraph.Revision, SlicesSummaryData.Count, ControlManagement.TakeSnapshot());
+    (int, ControlSnapshot) CurrentIterationState() =>
+        (SlicesSummaryData.Count, ControlManagement.TakeSnapshot());
     #endregion
 
     public void PrintCallGraph(string path)

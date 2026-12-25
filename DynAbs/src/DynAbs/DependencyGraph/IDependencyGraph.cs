@@ -8,10 +8,6 @@ namespace DynAbs
     {
         uint AddVertex(Stmt stmt, ISet<uint> edges);
         uint CriteriaVertex { get; set; }
-        /// <summary>
-        /// Changes every time that adding a vertex modifies the graph, instead of reusing an existing vertex
-        /// </summary>
-        ulong Revision { get; }
         
         ISet<Stmt> Slice();
         List<ISet<Stmt>> GetSlices();
