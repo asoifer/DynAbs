@@ -733,9 +733,6 @@ namespace DynAbs.Aliasing.CS
         {
             if (Journal.Active)
             {
-                if (cluster.Covers(added))
-                    return;
-
                 if (cluster.IsHavocRegion)
                     Journal.BeforeWrite(cluster);
                 else if (cluster.Single && added.TypeKinds.IsSubsetOf(cluster.TypeKinds))
@@ -748,8 +745,12 @@ namespace DynAbs.Aliasing.CS
                             Journal.BeforeLastDefsWrite(cluster, t.Key, f.Key);
                 }
                 else
-                    // Nothing is removed from this cluster, so it won't be as it was
-                    Journal.MarkChanged(cluster.Birth);
+                {
+                    // Nothing is removed from this cluster, so a change can't be undone
+                    if (cluster.Union(added))
+                        Journal.MarkChanged(cluster.Birth);
+                    return;
+                }
             }
             cluster.Union(added);
         }
