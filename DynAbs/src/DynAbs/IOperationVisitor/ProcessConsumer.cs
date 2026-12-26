@@ -975,7 +975,7 @@ namespace DynAbs
         {
             if (!_openLoops.Any(x => x.Statement.Equals(statement)))
             {
-                _openLoops.Push(new OpenLoop() { Statement = statement, EnteredStaticMode = _broker.EnterStaticMode(), StateAtStart = StateBetweenIterations });
+                _openLoops.Push(new OpenLoop() { Statement = statement, EnteredStaticMode = _broker.EnterStaticMode(), ExceptionAtStart = ExceptionTerm });
                 _broker.EnterLoop();
                 _traceConsumer.EnterLoop(statement);
                 return;
@@ -984,12 +984,13 @@ namespace DynAbs
             while (!_openLoops.Peek().Statement.Equals(statement))
                 ExitInnermostLoop();
 
-            var converged = _broker.Converged() && _openLoops.Peek().StateAtStart.Equals(StateBetweenIterations);
+            // A catch that ends with a continue leaves its exception pending for the next iteration, and the solver doesn't know it
+            var converged = _broker.Converged() && Equals(_openLoops.Peek().ExceptionAtStart, ExceptionTerm);
             // The flag was set by looking at the next statement, which may have been discarded
             if (_traceConsumer.NextLoopIteration(converged))
                 _broker.SliceCriteriaReached = _traceConsumer.SliceCriteriaReached();
             _broker.NextLoopIteration();
-            _openLoops.Peek().StateAtStart = StateBetweenIterations;
+            _openLoops.Peek().ExceptionAtStart = ExceptionTerm;
         }
 
         void ExitInnermostLoop()
@@ -1004,12 +1005,8 @@ namespace DynAbs
         {
             public Stmt Statement;
             public bool EnteredStaticMode;
-            public (Term, Term, bool, bool, int) StateAtStart;
+            public Term ExceptionAtStart;
         }
-
-        // What an iteration can leave to the next one in this object. The other fields are always set before they are read
-        (Term, Term, bool, bool, int) StateBetweenIterations =>
-            (ExceptionTerm, yieldReturnValuesContainer, _rv_assigned, _returnPostponed, _usingStack.Count);
 
         void AssignRV(Term term)
         {
