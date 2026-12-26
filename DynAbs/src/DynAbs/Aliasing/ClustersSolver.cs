@@ -5,7 +5,7 @@ using System.Linq;
 using System.Security.AccessControl;
 using System.Text;
 using System.Threading.Tasks;
-using StaticModeKey = System.String;
+using StaticModeKey = System.ValueTuple<DynAbs.Stmt, DynAbs.Aliasing.CS.TypeKind, int>;
 
 namespace DynAbs.Aliasing.CS
 {
@@ -53,6 +53,7 @@ namespace DynAbs.Aliasing.CS
         Stack<Scope> LocalStack = new Stack<Scope>();
         Scope Global = new Scope() { LastDefs = new Dictionary<Field, IntSetWithData>() { { new Field("AUXGLOBAL", ISlicerSymbol.CreateObjectSymbol()), new IntSetWithData(new HashSet<uint>(), 0, false) } } };
         Scope ScopeFor(Term t) => t.IsGlobal ? Global : LocalStack.Peek();
+        LoopStateJournal Journal = new LoopStateJournal();
         #endregion
 
         public ClustersSolver(UserSliceConfiguration userSliceConfiguration)
@@ -131,27 +132,13 @@ namespace DynAbs.Aliasing.CS
 
         public void AssignRV(Term term)
         {
+            Journal.MarkChanged(LocalStack.Peek().Birth);
             LocalStack.Peek().ReturnValue = term;
         }
 
         public void Alloc(Term term, bool @override = true, string kind = null)
         {
-            StaticModeKey key = null;
-            PtgVertex v = null;
-            bool usingCachedVertex = false;
-
-            if (StaticModeEnabled)
-            {
-                key = GetTermKey(term.Stmt);
-                StaticModeAllocatedVertices.TryGetValue(key, out v);
-
-                usingCachedVertex = v != null;
-                if (v != null && v.Rep != null)
-                    v.Rep.Single = false;
-            }
-
-            if (v == null)
-                v = new PtgVertex(new TypeKind(term.Last.Symbol));
+            var v = GetOrCreateVertex(StaticModeAllocatedVertices, term.Stmt, new TypeKind(term.Last.Symbol));
 
             var d = new Dictionary<TypeKind, HashSet<PtgVertex>>();
             d.Add(new TypeKind(v.TypeKind), CSUtils.CreateReferenceComparedPTGHashSet(v));
@@ -159,15 +146,12 @@ namespace DynAbs.Aliasing.CS
             var scope = ScopeFor(term);
 
             if (term.IsVar)
-                scope.PointsTo[term.First] = d;
+                SetTargets(scope, term.First, d);
             else
             {
                 // XXX: TODO: Hay un acceso a props o fields intermedias que se "usan" y no figuran en ningún lado. Hay que modificar bien.
                 Assign(term, scope, d, false, null, true);
             }
-
-            if (StaticModeEnabled && !usingCachedVertex)
-                StaticModeAllocatedVertices[key] = v;
         }
 
         public void MultipleAssign(Term lhsTerm, List<Term> rhsTerms)
@@ -176,6 +160,7 @@ namespace DynAbs.Aliasing.CS
                 throw new NotImplementedException();
 
             var leftScope = ScopeFor(lhsTerm);
+            Journal.BeforeTargetsWrite(leftScope, lhsTerm.First, null);
             if (!leftScope.PointsTo.TryGetValue(lhsTerm.First, out var currentSet))
             { 
                 currentSet = new Dictionary<TypeKind, HashSet<PtgVertex>>();
@@ -235,15 +220,20 @@ namespace DynAbs.Aliasing.CS
                 reachable.UnionWith(rsNodes);
 
                 foreach (var r in reachable)
+                {
+                    if (!r.IsReadOnly)
+                        Journal.MarkChanged(r.ID);
                     r.IsReadOnly = true;
+                }
             }
 
             if (lhsTerm.IsVar)
             {
                 if (strongUpdate)
-                    lhsScope.PointsTo[lhsTerm.First] = rightSet;
+                    SetTargets(lhsScope, lhsTerm.First, rightSet);
                 else
                 {
+                    Journal.BeforeTargetsWrite(lhsScope, lhsTerm.First, null);
                     if (lhsScope.PointsTo[lhsTerm.First] == null)
                         lhsScope.PointsTo[lhsTerm.First] = rightSet;
                     else
@@ -273,6 +263,7 @@ namespace DynAbs.Aliasing.CS
                 var d = new Dictionary<TypeKind, HashSet<PtgVertex>>();
                 foreach (var tn in rightSet)
                     d[tn.Key] = CSUtils.CreateReferenceComparedPTGHashSet(tn.Value);
+                Journal.BeforeTargetsWrite(lhsVertices.Single().Value.Single().Rep, lhsVertices.Single().Value.Single().TypeKind, lhsTerm.Last);
                 // En teoría tiene solo un tipo... (no quiero hacer bardo potencial escribiendo el que trajo aPt)
                 lhsVertices.Single().Value.Single().Rep.Targets[lhsVertices.Single().Value.Single().TypeKind][lhsTerm.Last] = d;
             }
@@ -283,7 +274,7 @@ namespace DynAbs.Aliasing.CS
                         var d = new Dictionary<TypeKind, HashSet<PtgVertex>>();
                         foreach (var tn in rightSet)
                             d[tn.Key] = CSUtils.CreateReferenceComparedPTGHashSet(tn.Value);
-                        v.Rep.Union(new Cluster(ltv.Key, lhsTerm.Last, d));
+                        WeakUpdate(v.Rep, new Cluster(ltv.Key, lhsTerm.Last, d));
                     }
         }
 
@@ -350,10 +341,14 @@ namespace DynAbs.Aliasing.CS
                 {
                     if (weak)
                         lastDef.UnionWith(scope.LastDefs[term.First].IntSet);
+                    Journal.BeforeLastDefsWrite(scope, term.First, lastDef);
                     scope.LastDefs[term.First].IntSet = lastDef;
                 }
                 else
+                {
+                    Journal.BeforeLastDefsWrite(scope, term.First, lastDef);
                     scope.LastDefs[term.First] = new IntSetWithData(lastDef, 0, term.IsTemporal);
+                }
                 return;
             }
 
@@ -372,13 +367,14 @@ namespace DynAbs.Aliasing.CS
             {
                 if (!vertices.Single().Value.Single().Rep.LastDefs.ContainsKey(vertices.Single().Value.Single().TypeKind))
                     vertices.Single().Value.Single().Rep.LastDefs[vertices.Single().Value.Single().TypeKind] = new Dictionary<Field, HashSet<uint>>();
+                Journal.BeforeLastDefsWrite(vertices.Single().Value.Single().Rep, vertices.Single().Value.Single().TypeKind, term.Last);
                 // En teoría tiene solo un tipo... (no quiero hacer bardo potencial escribiendo el que trajo aPt)
                 vertices.Single().Value.Single().Rep.LastDefs[vertices.Single().Value.Single().TypeKind][term.Last] = lastDef;
             }
             else
                 foreach (var tn in vertices)
                     foreach (var n in tn.Value)
-                        n.Rep.Union(new Cluster(tn.Key, term.Last, lastDef));
+                        WeakUpdate(n.Rep, new Cluster(tn.Key, term.Last, lastDef));
         }
 
         public void Havoc(Term receiver, List<Term> arguments, Term returnValue,
@@ -452,9 +448,11 @@ namespace DynAbs.Aliasing.CS
             tspeed_havoc_add_dg = tspeed_havoc_add_dg.Add(DateTime.Now.Subtract(st));
 
             // DG
-            var region = CreateRegion(invocationPoint);
+            var region = CreateRegion(invocationPoint, out _);
             if (StaticModeEnabled)
                 region = region.Find();
+            // This version isn't used by default, so its effects aren't followed: loops that call it never converge
+            Journal.MarkChanged(-1);
 
             var rv = SetExternalRV(returnValue, lastDef);
             var outRefParams = SetOutRefParams(allArgs.Where(x => x.ReferencedTerm != null && x.ReferencedTerm.IsOutOrRef));
@@ -486,7 +484,8 @@ namespace DynAbs.Aliasing.CS
 
                 var ld = new HashSet<uint>();
                 ld.Add(lastDef);
-                if (DynAbs.Globals.clean_last_def)
+                // In static mode the region may contain objects of previous calls that this one doesn't reach
+                if (DynAbs.Globals.clean_last_def && !StaticModeEnabled)
                     V.Rep.LastDefs = new Dictionary<TypeKind, Dictionary<Field, HashSet<uint>>>();
 
                 V.Rep.Union(new Cluster(new TypeKind(ISlicerSymbol.CreateObjectSymbol()), Field.SIGMA_OBJ, ld));
@@ -531,38 +530,31 @@ namespace DynAbs.Aliasing.CS
             tspeed_havoc_add_dg = tspeed_havoc_add_dg.Add(DateTime.Now.Subtract(st));
 
             // DG
-            var region = CreateRegion(invocationPoint);
-            if (region == null)
-                ;
-            if (!StaticModeEnabled)
-                region.Rep.CurrentHavocRegion = true;
-
+            var region = CreateRegion(invocationPoint, out var reusedRegion);
             var V = region.Find();
-            if (StaticModeEnabled)
-            {
-                if (V == null || V.Rep == null)
-                    ;
-                V.Rep.CurrentHavocRegion = true;
-            }
+            Journal.BeforeWrite(V.Rep);
 
             // Initialize region
+            var objectTypeKind = new TypeKind(ISlicerSymbol.CreateObjectSymbol());
             var to = new Dictionary<TypeKind, HashSet<PtgVertex>>();
-            var tov = CSUtils.CreateReferenceComparedPTGHashSet();
-            tov.Add(V); ;
-            to.Add(new TypeKind(ISlicerSymbol.CreateObjectSymbol()), tov);
-            //V.Rep.Union(new Cluster(new TypeKind(ISlicerSymbol.CreateObjectSymbol()), Field.SIGMA_OBJ, to));
-            V.Rep.Targets = new Dictionary<TypeKind, Dictionary<Field, Dictionary<TypeKind, HashSet<PtgVertex>>>>();
-            var dict = new Dictionary<Field, Dictionary<TypeKind, HashSet<PtgVertex>>>();
-            dict.Add(Field.SIGMA_FIELD, to);
-            V.Rep.Targets.Add(new TypeKind(ISlicerSymbol.CreateObjectSymbol()), dict);
-
             var ld = new HashSet<uint>();
+            if (reusedRegion)
+            {
+                // The region contains the objects reached by the previous calls, and this call may not reach (nor read) all of them
+                foreach (var targets in V.Rep.Targets.Values.SelectMany(x => x.Values))
+                    Merge(to, targets.ToDictionary(x => x.Key, x => CSUtils.CreateReferenceComparedPTGHashSet(x.Value.Select(y => y.Find()))));
+                if (!reachableNodes.Item2.Contains(V) && !reachableNodes.Item1.Any(x => x.Value.Contains(V)))
+                    ld.UnionWith(V.Rep.LastDefs.Values.SelectMany(x => x.Values).SelectMany(x => x));
+            }
+            Merge(to, new Dictionary<TypeKind, HashSet<PtgVertex>>() { { objectTypeKind, CSUtils.CreateReferenceComparedPTGHashSet(V) } });
             ld.Add(lastDef);
-            //V.Rep.Union(new Cluster(new TypeKind(ISlicerSymbol.CreateObjectSymbol()), Field.SIGMA_OBJ, ld));
-            V.Rep.LastDefs = new Dictionary<TypeKind, Dictionary<Field, HashSet<uint>>>();
-            var dict2 = new Dictionary<Field, HashSet<uint>>();
-            dict2.Add(Field.SIGMA_OBJ, ld);
-            V.Rep.LastDefs.Add(new TypeKind(ISlicerSymbol.CreateObjectSymbol()), dict2);
+
+            V.Rep.IsHavocRegion = true;
+            V.Rep.CurrentHavocRegion = true;
+            V.Rep.Targets = new Dictionary<TypeKind, Dictionary<Field, Dictionary<TypeKind, HashSet<PtgVertex>>>>()
+                { { objectTypeKind, new Dictionary<Field, Dictionary<TypeKind, HashSet<PtgVertex>>>() { { Field.SIGMA_FIELD, to } } } };
+            V.Rep.LastDefs = new Dictionary<TypeKind, Dictionary<Field, HashSet<uint>>>()
+                { { objectTypeKind, new Dictionary<Field, HashSet<uint>>() { { Field.SIGMA_OBJ, ld } } } };
             // End initialize region
 
             var rv = SetExternalRV(returnValue, lastDef);
@@ -607,6 +599,7 @@ namespace DynAbs.Aliasing.CS
             var keys = currentScope.LastDefs.Where(x => x.Value.IsTemporal).Select(x => x.Key).ToList();
             foreach (var k in keys)
             {
+                Journal.MarkChanged(currentScope.Birth);
                 currentScope.PointsTo.Remove(k);
                 currentScope.LastDefs.Remove(k);
             }
@@ -620,7 +613,10 @@ namespace DynAbs.Aliasing.CS
                 vertices.Single().Value.Single().Rep.Single &&
                 !vertices.Single().Value.Single().IsMinType &&
                 TypesUtils.GetMin(vertices.Single().Value.Single().TypeKind.Type, term.Last.Symbol) == term.Last.Symbol)
+            {
+                Journal.MarkChanged(vertices.Single().Value.Single().ID);
                 vertices.Single().Value.Single().TypeKind = new TypeKind(term.Last.Symbol, vertices.Single().Value.Single().TypeKind.Kind);
+            }
         }
 
         public void SaveResults(string graphEvolutionFile, string internalProfileFile)
@@ -692,10 +688,6 @@ namespace DynAbs.Aliasing.CS
         #region StaticMode
         public bool StaticMode => false;
 
-        public bool Converged()
-        {
-            return false;
-        }
         public bool EnterStaticMode(bool EnterByCallbacks = false)
         {
             return false;
@@ -705,17 +697,73 @@ namespace DynAbs.Aliasing.CS
         {
 
         }
+        #endregion
+
+        #region Loops optimization
+        public bool Converged()
+        {
+            return Journal.Converged();
+        }
 
         public void EnterLoop()
         {
+            if (Configuration.LoopsOptimizationEnabled)
+                Journal.EnterLoop();
         }
 
         public void NextLoopIteration()
         {
+            if (Configuration.LoopsOptimizationEnabled)
+                Journal.NextIteration();
         }
 
         public void ExitLoop()
         {
+            if (Configuration.LoopsOptimizationEnabled)
+                Journal.ExitLoop();
+        }
+
+        void SetTargets(Scope scope, Field variable, Dictionary<TypeKind, HashSet<PtgVertex>> targets)
+        {
+            Journal.BeforeTargetsWrite(scope, variable, targets);
+            scope.PointsTo[variable] = targets;
+        }
+
+        void WeakUpdate(Cluster cluster, Cluster added)
+        {
+            if (Journal.Active)
+            {
+                if (cluster.IsHavocRegion)
+                    Journal.BeforeWrite(cluster);
+                else if (cluster.Single && added.TypeKinds.IsSubsetOf(cluster.TypeKinds))
+                {
+                    foreach (var t in added.Targets)
+                        foreach (var f in t.Value)
+                            Journal.BeforeTargetsWrite(cluster, t.Key, f.Key);
+                    foreach (var t in added.LastDefs)
+                        foreach (var f in t.Value)
+                            Journal.BeforeLastDefsWrite(cluster, t.Key, f.Key);
+                }
+                else
+                {
+                    // Nothing is removed from this cluster, so a change can't be undone
+                    if (cluster.Union(added))
+                        Journal.MarkChanged(cluster.Birth);
+                    return;
+                }
+            }
+            cluster.Union(added);
+        }
+
+        void BeforeMerge(Cluster survivor, Cluster absorbed)
+        {
+            // Loops that started with two different clusters end up with one
+            Journal.MarkChanged(Math.Max(survivor.Birth, absorbed.Birth));
+            if (survivor.IsHavocRegion && survivor.Birth <= absorbed.Birth)
+                Journal.BeforeWrite(survivor);
+            else
+                Journal.MarkChanged(Math.Min(survivor.Birth, absorbed.Birth));
+            survivor.Birth = Math.Min(survivor.Birth, absorbed.Birth);
         }
         #endregion
 
@@ -876,30 +924,12 @@ namespace DynAbs.Aliasing.CS
 
                 if (!t.IsScalar)
                 {
-                    StaticModeKey key = null;
-                    PtgVertex v = null;
-                    bool usingCachedVertex = false;
-
-                    if (StaticModeEnabled)
-                    {
-                        key = GetTermKey(t.Stmt);
-                        StaticModeRVVertices.TryGetValue(key, out v);
-
-                        usingCachedVertex = v != null;
-                        if (v != null && v.Rep != null)
-                            v.Rep.Single = false;
-                    }
-
-                    if (v == null)
-                        v = new PtgVertex(new TypeKind(t.Last.Symbol));
+                    var v = GetOrCreateVertex(StaticModeRVVertices, t.Stmt, new TypeKind(t.Last.Symbol));
 
                     var dic = new Dictionary<TypeKind, HashSet<PtgVertex>>();
                     dic[v.TypeKind] = new HashSet<PtgVertex>();
                     dic[v.TypeKind].Add(v);
                     Assign(t, ScopeFor(t), dic, false);
-
-                    if (StaticModeEnabled && !usingCachedVertex)
-                        StaticModeRVVertices[key] = v;
 
                     return v;
                 }
@@ -927,28 +957,11 @@ namespace DynAbs.Aliasing.CS
             return newVertex;
         }
 
-        PtgVertex CreateRegion(Stmt invocationPoint)
+        PtgVertex CreateRegion(Stmt invocationPoint, out bool reused)
         {
-            StaticModeKey key = null;
-            PtgVertex region = null;
-            bool usingCachedVertex = false;
-
-            if (StaticModeEnabled)
-            {
-                key = GetTermKey(invocationPoint);
-                StaticModeRegions.TryGetValue(key, out region);
-                usingCachedVertex = region != null;
-            }
-
-            if (region == null)
-            {
-                region = new PtgVertex(new TypeKind(ISlicerSymbol.CreateObjectSymbol()), true);
+            var region = GetOrCreateVertex(StaticModeRegions, invocationPoint, new TypeKind(ISlicerSymbol.CreateObjectSymbol()), 0, true, out reused);
+            if (!reused)
                 region.Rep.IsHavocRegion = true;
-            }
-
-            if (StaticModeEnabled && !usingCachedVertex)
-                StaticModeRegions[key] = region;
-
             return region;
         }
 
@@ -994,6 +1007,8 @@ namespace DynAbs.Aliasing.CS
             // Traditional algorithm
             var repv = v.Find(); //finding representative of x
             var repw = w.Find(); //finding representative of y
+            if (repv == repw)
+                return;
 
             // Si ambos tienen mismo ranking elijo al this como padre
             if (repv.Rank == repw.Rank)
@@ -1016,6 +1031,7 @@ namespace DynAbs.Aliasing.CS
 
             child.Parent = parent;
             var objects = parent.Rep.Objects + child.Rep.Objects;
+            BeforeMerge(parent.Rep, child.Rep);
             parent.Rep.Union(child.Rep);
             parent.Rep.Single = false;
             parent.Rep.Objects = objects;
@@ -1029,6 +1045,8 @@ namespace DynAbs.Aliasing.CS
             // Traditional algorithm
             var repv = v.Find(); //finding representative of x
             var repw = w.Find(); //finding representative of y
+            if (repv == repw)
+                return;
 
             // Si ambos tienen mismo ranking elijo al this como padre
             if (repv.Rank == repw.Rank)
@@ -1050,9 +1068,12 @@ namespace DynAbs.Aliasing.CS
             }
 
             child.Parent = parent;
-            parent.Rep.Single = false;
             var xRep = parent.Rep;
             var yRep = child.Rep;
+            if (Globals.optimize_types && !xRep.CurrentHavocRegion && yRep.CurrentHavocRegion)
+                BeforeMerge(yRep, xRep);
+            else
+                BeforeMerge(xRep, yRep);
             var objects = xRep.Objects + yRep.Objects;
             child.Rep = null;
 
@@ -1072,6 +1093,7 @@ namespace DynAbs.Aliasing.CS
                 xRep.Union(yRep);
 
             parent.Rep = xRep;
+            parent.Rep.Single = false;
             parent.Rep.Objects = objects;
         }
         #endregion
@@ -1176,9 +1198,9 @@ namespace DynAbs.Aliasing.CS
                     foreach (var tn in nodes)
                         foreach (var n in tn.Value)
                             if (etf.field == "?")
-                                n.Rep.Union(new Cluster(tn.Key, Field.SIGMA_OBJ, lastDef));
+                                WeakUpdate(n.Rep, new Cluster(tn.Key, Field.SIGMA_OBJ, lastDef));
                             else
-                                n.Rep.Union(new Cluster(tn.Key, field, lastDef));
+                                WeakUpdate(n.Rep, new Cluster(tn.Key, field, lastDef));
                 }
             }
         }
@@ -1212,9 +1234,9 @@ namespace DynAbs.Aliasing.CS
                             d[tn.Key] = CSUtils.CreateReferenceComparedPTGHashSet(tn.Value);
 
                         if (cn.field == "?")
-                            v.Rep.Union(new Cluster(ltv.Key, Field.SIGMA_OBJ, d));
+                            WeakUpdate(v.Rep, new Cluster(ltv.Key, Field.SIGMA_OBJ, d));
                         else
-                            v.Rep.Union(new Cluster(ltv.Key, field, d));
+                            WeakUpdate(v.Rep, new Cluster(ltv.Key, field, d));
                     }
             }
         }
@@ -1244,25 +1266,11 @@ namespace DynAbs.Aliasing.CS
         {
             var otherNodes = new List<PtgVertex>();
 
-            if (StaticModeEnabled)
+            foreach (var ro in ad.Annotation.RO)
             {
-                var key = GetTermKey(invocationPoint);
-                if (!StaticModeOtherNodes.TryGetValue(key, out PtgVertex region))
-                {
-                    region = new PtgVertex(new TypeKind(ISlicerSymbol.CreateObjectSymbol()), true);
-                    StaticModeOtherNodes[key] = region;
-                }
-                otherNodes.Add(region);
-                // TODO: maybe, we should add one region per annotated node (or something even better)
+                var tk = new TypeKind(ro.ROTypes.Count == 0 ? ISlicerSymbol.CreateObjectSymbol() : TypesUtils.GetTypeByETType(ro.ROTypes.First(), ad.Mapping), ro.Kind != "" ? ro.Kind : Globals.DefaultKind);
+                otherNodes.Add(GetOrCreateVertex(StaticModeOtherNodes, invocationPoint, tk, otherNodes.Count, ro.Type == ROType.Many, out _));
             }
-            else   
-                foreach (var ro in ad.Annotation.RO)
-                {
-                    // TODO STATIC
-                    var tk = new TypeKind(ro.ROTypes.Count == 0 ? ISlicerSymbol.CreateObjectSymbol() : TypesUtils.GetTypeByETType(ro.ROTypes.First(), ad.Mapping), ro.Kind != "" ? ro.Kind : Globals.DefaultKind);
-                    var hub = new PtgVertex(tk, ro.Type == ROType.Many);
-                    otherNodes.Add(hub);
-                }
             return otherNodes;
         }
 
@@ -1668,9 +1676,33 @@ namespace DynAbs.Aliasing.CS
         }
 
         #region StaticMode Extras
-        public StaticModeKey GetTermKey(Stmt stmt)
+        PtgVertex GetOrCreateVertex(Dictionary<StaticModeKey, PtgVertex> vertices, Stmt stmt, TypeKind typeKind) =>
+            GetOrCreateVertex(vertices, stmt, typeKind, 0, false, out _);
+
+        /// <summary>
+        /// Creates a vertex. In static mode there is only one for each statement and type (and index, if the statement creates several),
+        /// which represents many objects from the second time on.
+        /// </summary>
+        PtgVertex GetOrCreateVertex(Dictionary<StaticModeKey, PtgVertex> vertices, Stmt stmt, TypeKind typeKind, int index, bool multiple, out bool reused)
         {
-            return stmt.GetHashCode().ToString();
+            reused = false;
+            if (!StaticModeEnabled)
+                return new PtgVertex(typeKind, multiple);
+
+            var key = (stmt, typeKind, index);
+            reused = vertices.TryGetValue(key, out var vertex);
+            if (!reused)
+            {
+                vertices[key] = vertex = new PtgVertex(typeKind, multiple);
+                // The next iteration of any loop would find the vertex
+                Journal.MarkChanged(-1);
+            }
+            else if (vertex.Find().Rep.Single)
+            {
+                Journal.MarkChanged(vertex.Find().Rep.Birth);
+                vertex.Find().Rep.Single = false;
+            }
+            return vertex;
         }
         #endregion
         #endregion

@@ -73,7 +73,7 @@ public class ResultSummaryData
         Line = line ?? 0;
         TotalTraceLines = traceConsumer.TotalTracedLines;
         TotalSkippedTrace = traceConsumer.TraceReceiver is LOTraceReceiver ? ((LOTraceReceiver)traceConsumer.TraceReceiver).SkippedCounter : (double?)null;
-        TotalReceivedTrace = traceConsumer.TraceReceiver is LOTraceReceiver ? ((LOTraceReceiver)traceConsumer.TraceReceiver).Past.Count : (double?)null;
+        TotalReceivedTrace = traceConsumer.TraceReceiver is LOTraceReceiver ? ((LOTraceReceiver)traceConsumer.TraceReceiver).ReceivedCounter : (double?)null;
         DistinctStatements = container.DistinctExecutedLines;
         TotalStatements = container.ExecutedStatmentsCounter;
         ElapsedTime = elapsedTimeFromTheBeginning;

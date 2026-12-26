@@ -272,6 +272,10 @@ namespace DynAbs
         {
             _broker.ExitLoop();
         }
+        public bool Converged()
+        {
+            return _broker.Converged();
+        }
 
         public void Slice(ResultSummaryData Data)
         {

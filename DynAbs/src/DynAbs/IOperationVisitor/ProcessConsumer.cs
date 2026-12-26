@@ -212,77 +212,85 @@ namespace DynAbs
         #region Private
         void BodyConsume()
         {
-            Stmt currentStatement = null;
-            var consumingFinallyAfterReturn = false;
-            while (_traceConsumer.HasNext())
+            try
             {
-                currentStatement = _traceConsumer.GetNextStatement();
-
-                var @break = false;
-                var @continue = false;
-
-                if (_setReturn && currentStatement.TraceType == TraceType.ExitLoop)
-                    @continue = true;
-
-                if (!@continue)
+                Stmt currentStatement = null;
+                var consumingFinallyAfterReturn = false;
+                while (_traceConsumer.HasNext())
                 {
-                    if (_setReturn && currentStatement.TraceType == TraceType.EnterFinally)
-                        consumingFinallyAfterReturn = true;
-                    else if (_setReturn && !consumingFinallyAfterReturn)
-                        @break = true;
-                    else if (_setReturn && consumingFinallyAfterReturn && currentStatement.TraceType == TraceType.EnterFinalFinally)
-                        @break = true;
+                    currentStatement = _traceConsumer.GetNextStatement();
+
+                    var @break = false;
+                    var @continue = false;
+
+                    if (_setReturn && currentStatement.TraceType == TraceType.ExitLoop)
+                        @continue = true;
+
+                    if (!@continue)
+                    {
+                        if (_setReturn && currentStatement.TraceType == TraceType.EnterFinally)
+                            consumingFinallyAfterReturn = true;
+                        else if (_setReturn && !consumingFinallyAfterReturn)
+                            @break = true;
+                        else if (_setReturn && consumingFinallyAfterReturn && currentStatement.TraceType == TraceType.EnterFinalFinally)
+                            @break = true;
+                    }
+
+                    if (currentStatement.TraceType == TraceType.SimpleStatement)
+                        _broker.SliceCriteriaReached = _traceConsumer.SliceCriteriaReached(currentStatement);
+                    // This is not entirely right...
+                    else if (currentStatement.TraceType == TraceType.EnterFinalFinally)
+                        _broker.SliceCriteriaReached = _broker.SliceCriteriaReached || _traceConsumer.SliceCriteriaReached();
+                    else
+                        _broker.SliceCriteriaReached = _traceConsumer.SliceCriteriaReached();
+
+                    if (@break)
+                        break;
+                    if (@continue)
+                        continue;
+
+                    switch (currentStatement.TraceType)
+                    {
+                        case TraceType.EnterCondition: EnterCondition(currentStatement); break;
+                        case TraceType.Break: _broker.Break(); break;
+                        case TraceType.ExitUsing: HandleExitUsing(); break;
+                        case TraceType.ExitCondition: ExitCondition(currentStatement); break;
+                        case TraceType.ExitLoop: ExitLoop(currentStatement); break;
+                        case TraceType.ExitStaticMethod:
+                        case TraceType.ExitMethod:
+                        case TraceType.ExitStaticConstructor:
+                        case TraceType.ExitConstructor: ExitMethod(currentStatement); break;
+                        case TraceType.EnterCatch: HandleCatch(currentStatement); break;
+                        case TraceType.ExitCatch: ExceptionTerm = null; break;
+                        case TraceType.EnterFinally: break;
+                        case TraceType.ExitFinally: HandleFinnaly(currentStatement); break;
+                        case TraceType.SimpleStatement: StatementConsume(currentStatement); break;
+                        case TraceType.EnterFinalCatch: HandleFinalCatch(currentStatement); break;
+                        case TraceType.BeforeConstructor: HandleUnknownInvocation(currentStatement); break;
+                        default: HandleBodyUnexpectedTrace(currentStatement); break;
+                    }
                 }
-
-                if (currentStatement.TraceType == TraceType.SimpleStatement)
-                    _broker.SliceCriteriaReached = _traceConsumer.SliceCriteriaReached(currentStatement);
-                // This is not entirely right...
-                else if (currentStatement.TraceType == TraceType.EnterFinalFinally)
-                    _broker.SliceCriteriaReached = _broker.SliceCriteriaReached || _traceConsumer.SliceCriteriaReached();
-                else
-                    _broker.SliceCriteriaReached = _traceConsumer.SliceCriteriaReached();
-
-                if (@break)
-                    break;
-                if (@continue)
-                    continue;
-
-                switch (currentStatement.TraceType)
+                while (currentStatement != null)
                 {
-                    case TraceType.EnterCondition: EnterCondition(currentStatement); break;
-                    case TraceType.Break: _broker.Break(); break;
-                    case TraceType.ExitUsing: HandleExitUsing(); break;
-                    case TraceType.ExitCondition: ExitCondition(currentStatement); break;
-                    case TraceType.ExitLoop: ExitLoop(currentStatement); break;
-                    case TraceType.ExitStaticMethod:
-                    case TraceType.ExitMethod:
-                    case TraceType.ExitStaticConstructor:
-                    case TraceType.ExitConstructor: ExitMethod(currentStatement); break;
-                    case TraceType.EnterCatch: HandleCatch(currentStatement); break;
-                    case TraceType.ExitCatch: ExceptionTerm = null; break;
-                    case TraceType.EnterFinally: break;
-                    case TraceType.ExitFinally: HandleFinnaly(currentStatement); break;
-                    case TraceType.SimpleStatement: StatementConsume(currentStatement); break;
-                    case TraceType.EnterFinalCatch: HandleFinalCatch(currentStatement); break;
-                    case TraceType.BeforeConstructor: HandleUnknownInvocation(currentStatement); break;
-                    default: HandleBodyUnexpectedTrace(currentStatement); break;
+                    if (currentStatement.TraceType == TraceType.EnterFinalFinally)
+                        break;
+
+                    switch (currentStatement.TraceType)
+                    {
+                        case TraceType.ExitLoop: break;
+                        default: HandleBodyUnexpectedTrace(currentStatement); break;
+                    }
+
+                    if (_traceConsumer.HasNext())
+                        currentStatement = _traceConsumer.GetNextStatement();
+                    else
+                        currentStatement = null;
                 }
             }
-            while (currentStatement != null)
+            finally
             {
-                if (currentStatement.TraceType == TraceType.EnterFinalFinally)
-                    break;
-
-                switch (currentStatement.TraceType)
-                {
-                    case TraceType.ExitLoop: break;
-                    default: HandleBodyUnexpectedTrace(currentStatement); break;
-                }
-
-                if (_traceConsumer.HasNext())
-                    currentStatement = _traceConsumer.GetNextStatement();
-                else
-                    currentStatement = null;
+                while (_openLoops.Count > 0)
+                    ExitInnermostLoop();
             }
         }
                 
@@ -923,13 +931,7 @@ namespace DynAbs
         {
             _broker.EnterCondition(statement);
             if (DynAbs.ControlManagement.IsLoopStatement(statement))
-                if (!_enterLoopSet.ContainsKey(statement))
-                {
-                    _enterLoopSet.Add(statement, _broker.EnterStaticMode());
-                    _broker.EnterLoop();
-                }
-                else
-                    _broker.NextLoopIteration();
+                EnterLoopIteration(statement);
 
             //var nextStmt = ObserveNextStatement();
             //if (statement.CSharpSyntaxNode is SwitchStatementSyntax && 
@@ -960,17 +962,50 @@ namespace DynAbs
         {
             if (DynAbs.ControlManagement.IsLoopStatement(statement))
             {
-                var tobj = _enterLoopSet.Where(x => x.Key.FileId == statement.FileId &&
-                                x.Key.SpanStart == statement.SpanStart && x.Key.SpanEnd == statement.SpanEnd).FirstOrDefault();
-                // Se puede aplicar porque la key es string, nullable
-                if (tobj.Key != null)
+                var isOpen = _openLoops.Any(x => x.Statement.Equals(statement));
+                while (isOpen)
                 {
-                    if (tobj.Value)
-                        _broker.ExitStaticMode();
-                    _enterLoopSet.Remove(tobj.Key);
-                    _broker.ExitLoop();
+                    isOpen = !_openLoops.Peek().Statement.Equals(statement);
+                    ExitInnermostLoop();
                 }
             }
+        }
+
+        void EnterLoopIteration(Stmt statement)
+        {
+            if (!_openLoops.Any(x => x.Statement.Equals(statement)))
+            {
+                _openLoops.Push(new OpenLoop() { Statement = statement, EnteredStaticMode = _broker.EnterStaticMode(), ExceptionAtStart = ExceptionTerm });
+                _broker.EnterLoop();
+                _traceConsumer.EnterLoop(statement);
+                return;
+            }
+
+            while (!_openLoops.Peek().Statement.Equals(statement))
+                ExitInnermostLoop();
+
+            // A catch that ends with a continue leaves its exception pending for the next iteration, and the solver doesn't know it
+            var converged = _broker.Converged() && Equals(_openLoops.Peek().ExceptionAtStart, ExceptionTerm);
+            // The flag was set by looking at the next statement, which may have been discarded
+            if (_traceConsumer.NextLoopIteration(converged))
+                _broker.SliceCriteriaReached = _traceConsumer.SliceCriteriaReached();
+            _broker.NextLoopIteration();
+            _openLoops.Peek().ExceptionAtStart = ExceptionTerm;
+        }
+
+        void ExitInnermostLoop()
+        {
+            if (_openLoops.Pop().EnteredStaticMode)
+                _broker.ExitStaticMode();
+            _broker.ExitLoop();
+            _traceConsumer.ExitLoop();
+        }
+
+        class OpenLoop
+        {
+            public Stmt Statement;
+            public bool EnteredStaticMode;
+            public Term ExceptionAtStart;
         }
 
         void AssignRV(Term term)

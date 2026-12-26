@@ -396,18 +396,50 @@ public class Broker : IBroker
         return DependencyGraph.GetSlices();
     }
 
+    #region Loops
+    // State outside the solver when the current iteration of each open loop started.
+    // The dependency graph isn't part of it: if the rest is the same, repeating the iteration adds nothing reachable to it
+    readonly Stack<(int Slices, ControlSnapshot Control)> iterationStarts = new();
+
     public void EnterLoop()
     {
         Solver.EnterLoop();
+        if (UserConfiguration.LoopsOptimizationEnabled)
+            iterationStarts.Push(CurrentIterationState());
     }
+
     public void NextLoopIteration()
     {
         Solver.NextLoopIteration();
+        if (UserConfiguration.LoopsOptimizationEnabled)
+        {
+            iterationStarts.Pop();
+            iterationStarts.Push(CurrentIterationState());
+        }
     }
+
     public void ExitLoop()
     {
         Solver.ExitLoop();
+        if (UserConfiguration.LoopsOptimizationEnabled)
+            iterationStarts.Pop();
     }
+
+    public bool Converged()
+    {
+        if (iterationStarts.Count == 0)
+            return false;
+        var start = iterationStarts.Peek();
+        // After a slice the next criterion may be in the same loop
+        return start.Slices == SlicesSummaryData.Count &&
+            Solver.Converged() &&
+            // In a do-while, the condition of an iteration controls the next one, and the solver doesn't know it
+            start.Control.SameAs(ControlManagement.TakeSnapshot());
+    }
+
+    (int, ControlSnapshot) CurrentIterationState() =>
+        (SlicesSummaryData.Count, ControlManagement.TakeSnapshot());
+    #endregion
 
     public void PrintCallGraph(string path)
     {

@@ -77,7 +77,7 @@ public class MainTraceConsumer
         _tempAliasingSolver = new TermInitializerSolver(_tempAliasingSolver);
 
         _traceReceiver = Globals.loops_optimization_enabled ? 
-            new LOTraceReceiver(_tempAliasingSolver, traceInput) : (ITraceReceiver)new TraceReceiver(_configuration, traceInput);
+            new LOTraceReceiver(traceInput) : (ITraceReceiver)new TraceReceiver(_configuration, traceInput);
         var _tempTraceConsumer = (_configuration.User.criteria.mode == UserConfiguration.Criteria.CriteriaMode.AtEnd) 
             ? new TraceConsumer(_configuration, _traceReceiver) : new TraceConsumer(_configuration, _traceReceiver, fileLines);
 
@@ -136,7 +136,7 @@ public class MainTraceConsumer
         elapsedTime = DateTime.Now.Subtract(Globals.start_time);
         totalTraceLines = _traceConsumer.TotalTracedLines;
         totalSkippedTrace = _traceReceiver is LOTraceReceiver ? ((LOTraceReceiver)_traceReceiver).SkippedCounter : (double?)null;
-        totalReceivedTrace = _traceReceiver is LOTraceReceiver ? ((LOTraceReceiver)_traceReceiver).Past.Count : (double?)null;
+        totalReceivedTrace = _traceReceiver is LOTraceReceiver ? ((LOTraceReceiver)_traceReceiver).ReceivedCounter : (double?)null;
         totalStatementLines = _executedStatements.ExecutedStatmentsCounter;
         distinctStatementLines = _executedStatements.DistinctExecutedLines;
 
