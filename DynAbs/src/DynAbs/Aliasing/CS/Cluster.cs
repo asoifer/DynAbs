@@ -46,134 +46,60 @@ namespace DynAbs.Aliasing.CS
         }
 
         // Invariante: no hace falta unir por tipo compatible porque siempre se traen los niveles que compatibilizan por lo que actualizás y consultás siempre lo que está bien
-        public void Union(Cluster other)
-        {
-            if (Globals.optimize_types && this.IsHavocRegion)
-            {
-                this.UnionIfHavocRegion(other);
-                return;
-            }
-
-            // LastDefs
-            foreach (var ld in other.LastDefs)
-            {
-                if (!this.LastDefs.ContainsKey(ld.Key))
-                    this.LastDefs[ld.Key] = new Dictionary<Field, HashSet<uint>>();
-
-                foreach (var fs in ld.Value)
-                {
-                    if (!this.LastDefs[ld.Key].ContainsKey(fs.Key))
-                        this.LastDefs[ld.Key][fs.Key] = new HashSet<uint>();
-
-                    this.LastDefs[ld.Key][fs.Key].UnionWith(other.LastDefs[ld.Key][fs.Key]);
-                }
-            }
-
-            // Targets
-            foreach (var t in other.Targets)
-            {
-                if (!this.Targets.ContainsKey(t.Key))
-                    this.Targets[t.Key] = new Dictionary<Field, Dictionary<TypeKind, HashSet<PtgVertex>>>();
-
-                foreach (var f in t.Value)
-                {
-                    if (!this.Targets[t.Key].ContainsKey(f.Key))
-                        this.Targets[t.Key][f.Key] = new Dictionary<TypeKind, HashSet<PtgVertex>>();
-
-                    foreach (var t2 in f.Value)
-                    {
-                        //if (!this.Targets[t.Key][f.Key].ContainsKey(t2.Key))
-                        //    this.Targets[t.Key][f.Key][t2.Key] = CSUtils.CreateReferenceComparedPTGHashSet();
-
-                        //this.Targets[t.Key][f.Key][t2.Key].UnionWith(other.Targets[t.Key][f.Key][t2.Key]);
-
-                        //if (!this.Targets[t.Key][f.Key].ContainsKey(t2.Key))
-                        //    this.Targets[t.Key][f.Key][t2.Key] = CSUtils.CreateReferenceComparedPTGHashSet();
-
-                        //this.Targets[t.Key][f.Key][t2.Key].UnionWith(other.Targets[t.Key][f.Key][t2.Key].Select(x => x.Find()));
-
-                        if (!this.Targets[t.Key][f.Key].ContainsKey(t2.Key))
-                            this.Targets[t.Key][f.Key][t2.Key] = CSUtils.CreateReferenceComparedPTGHashSet(other.Targets[t.Key][f.Key][t2.Key].Select(x => x.Find()));
-                        else
-                            this.Targets[t.Key][f.Key][t2.Key] = CSUtils.CreateReferenceComparedPTGHashSet(
-                                this.Targets[t.Key][f.Key][t2.Key].Select(x => x.Find()).Concat(other.Targets[t.Key][f.Key][t2.Key].Select(x => x.Find())));
-                    }
-                }
-            }
-
-            // General (esto está yendo por afuera)
-            this.Single = this.Single && other.Single;
-            this.TypeKinds.UnionWith(other.TypeKinds);
-        }
-
-        /// <summary>
-        /// Returns true if <see cref="Union"/> with the other cluster wouldn't change this one
-        /// </summary>
-        public bool Covers(Cluster other)
+        /// <returns>True if this cluster changed</returns>
+        public bool Union(Cluster other)
         {
             var oneType = Globals.optimize_types && this.IsHavocRegion;
-            if (!oneType && !other.TypeKinds.IsSubsetOf(this.TypeKinds))
-                return false;
+            var changed = false;
 
             foreach (var ld in other.LastDefs)
             {
-                var fields = oneType ? this.LastDefs.Single().Value : this.LastDefs.GetValueOrDefault(ld.Key);
-                if (fields == null || !ld.Value.All(x => fields.TryGetValue(x.Key, out var current) && x.Value.IsSubsetOf(current)))
-                    return false;
-            }
-
-            foreach (var t in other.Targets)
-            {
-                var fields = oneType ? this.Targets.Single().Value : this.Targets.GetValueOrDefault(t.Key);
-                if (fields == null)
-                    return false;
-                foreach (var f in t.Value)
-                {
-                    if (!fields.TryGetValue(f.Key, out var types))
-                        return false;
-                    foreach (var t2 in f.Value)
-                    {
-                        if (!types.TryGetValue(t2.Key, out var current))
-                            return false;
-                        if (!t2.Value.All(x => current.Contains(x.Find())) &&
-                            !CSUtils.CreateReferenceComparedPTGHashSet(t2.Value.Select(x => x.Find())).IsSubsetOf(current.Select(x => x.Find())))
-                            return false;
-                    }
-                }
-            }
-            return true;
-        }
-
-        public void UnionIfHavocRegion(Cluster other)
-        {
-            var singleTypeKindFields = this.LastDefs.Single().Value;
-            // Last def
-            foreach (var ld in other.LastDefs)
+                var fields = oneType ? this.LastDefs.Single().Value : GetOrAdd(this.LastDefs, ld.Key, () => new Dictionary<Field, HashSet<uint>>(), ref changed);
                 foreach (var fs in ld.Value)
                 {
-                    if (!singleTypeKindFields.ContainsKey(fs.Key))
-                        singleTypeKindFields[fs.Key] = new HashSet<uint>();
-                    singleTypeKindFields[fs.Key].UnionWith(fs.Value);
+                    var current = GetOrAdd(fields, fs.Key, () => new HashSet<uint>(), ref changed);
+                    var count = current.Count;
+                    current.UnionWith(fs.Value);
+                    changed |= current.Count != count;
                 }
+            }
 
-            // Targets
-            var singleTK = this.Targets.Single().Value;
             foreach (var t in other.Targets)
+            {
+                var fields = oneType ? this.Targets.Single().Value : GetOrAdd(this.Targets, t.Key, () => new Dictionary<Field, Dictionary<TypeKind, HashSet<PtgVertex>>>(), ref changed);
                 foreach (var f in t.Value)
                 {
-                    if (!singleTK.ContainsKey(f.Key))
-                        singleTK[f.Key] = new Dictionary<TypeKind, HashSet<PtgVertex>>();
-
+                    var types = GetOrAdd(fields, f.Key, () => new Dictionary<TypeKind, HashSet<PtgVertex>>(), ref changed);
                     foreach (var t2 in f.Value)
                     {
-                        if (!singleTK[f.Key].ContainsKey(t2.Key))
-                            singleTK[f.Key][t2.Key] = CSUtils.CreateReferenceComparedPTGHashSet(other.Targets[t.Key][f.Key][t2.Key].Select(x => x.Find()));
-                        else
-                            singleTK[f.Key][t2.Key] = CSUtils.CreateReferenceComparedPTGHashSet(
-                                singleTK[f.Key][t2.Key].Select(x => x.Find()).Concat(other.Targets[t.Key][f.Key][t2.Key].Select(x => x.Find())));
+                        var current = GetOrAdd(types, t2.Key, () => CSUtils.CreateReferenceComparedPTGHashSet(), ref changed);
+                        var result = CSUtils.CreateReferenceComparedPTGHashSet(current.Select(x => x.Find()));
+                        var count = result.Count;
+                        result.UnionWith(t2.Value.Select(x => x.Find()));
+                        changed |= result.Count != count;
+                        types[t2.Key] = result;
                     }
                 }
+            }
 
+            if (!oneType)
+            {
+                this.Single = this.Single && other.Single;
+                var count = this.TypeKinds.Count;
+                this.TypeKinds.UnionWith(other.TypeKinds);
+                changed |= this.TypeKinds.Count != count;
+            }
+            return changed;
+        }
+
+        static V GetOrAdd<K, V>(Dictionary<K, V> values, K key, Func<V> create, ref bool changed)
+        {
+            if (!values.TryGetValue(key, out var value))
+            {
+                values[key] = value = create();
+                changed = true;
+            }
+            return value;
         }
 
         // This is called ONLY in a worst havoc scenario
