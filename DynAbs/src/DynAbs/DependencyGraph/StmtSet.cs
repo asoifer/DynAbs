@@ -44,6 +44,19 @@ sealed class StmtSet : IEquatable<StmtSet>
         return new StmtSet(union);
     }
 
+    public static StmtSet Union(IEnumerable<StmtSet> sets)
+    {
+        var union = Array.Empty<ulong>();
+        foreach (var set in sets)
+        {
+            if (set.words.Length > union.Length)
+                Array.Resize(ref union, set.words.Length);
+            for (var i = 0; i < set.words.Length; i++)
+                union[i] |= set.words[i];
+        }
+        return new StmtSet(union);
+    }
+
     public bool IsSubsetOf(StmtSet other)
     {
         if (Count > other.Count || words.Length > other.words.Length)

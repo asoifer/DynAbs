@@ -2076,7 +2076,7 @@ namespace DynAbs
                 methodSymbol = (IMethodSymbol)(operation.Collection.Type.GetMembers().First());
 
             returnHub = _termFactory.Create(operation.Collection,
-            ISlicerSymbol.Create(methodSymbol.ReturnType, _typeArguments), false, TermFactory.GetFreshName(), false);
+            ISlicerSymbol.Create(methodSymbol.ReturnType, _typeArguments), false, NameThatSurvivesIterations("enumerator" + operation.Syntax.SpanStart), false);
 
             _broker.CustomEvent(new List<Term>(), term, returnedValues, returnHub, "ForeachGetEnumerator");
 

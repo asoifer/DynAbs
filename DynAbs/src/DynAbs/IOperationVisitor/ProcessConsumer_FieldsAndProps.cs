@@ -19,6 +19,8 @@ namespace DynAbs
         InstrumentationResult _instrumentationResult;
         TermFactory _termFactory;
         ExecutedStatementsContainer _executedStatements;
+        // Null if it isn't enabled
+        PatternSkipper _patternSkipper;
         public Term _thisObject { get; set; }
         public Term _returnObject { get; set; }
         public Term _returnExceptionTerm { get; set; }
@@ -38,6 +40,8 @@ namespace DynAbs
         IDictionary<CSharpSyntaxNode, Term> _foreachHubsDictionary = new Dictionary<CSharpSyntaxNode, Term>();
         // From the outermost loop of this method to the innermost one
         Stack<OpenLoop> _openLoops = new Stack<OpenLoop>();
+        // Current iteration of each open loop of this method
+        Dictionary<Stmt, PatternSkipper.OpenUnit> _openIterations = new Dictionary<Stmt, PatternSkipper.OpenUnit>();
         Term yieldReturnValuesContainer = null;
         Term temporaryConditionalAccessTerm = null;
         Term temporarySwitchTerm = null;

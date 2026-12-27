@@ -15,6 +15,7 @@ public class UserSliceConfiguration
 
     public bool StaticModeEnabled { get; internal set; }
     public bool LoopsOptimizationEnabled { get; internal set; }
+    public UserConfiguration.PatternSkippingMode PatternSkipping { get; internal set; }
     public bool ForeachAnnotation { get; internal set; }
     public bool TypesOptimization { get; internal set; }
     public HashSet<string> FoldersToSkip { get; set; }
@@ -30,6 +31,7 @@ public class UserSliceConfiguration
         ComputeMemoryModelSize = userConfiguration.results?.computeMemoryModelSize ?? false;
         StaticModeEnabled = userConfiguration.customization?.staticMode ?? false;
         LoopsOptimizationEnabled = userConfiguration.customization?.loopsOptimization ?? false;
+        PatternSkipping = userConfiguration.customization?.patternSkipping ?? UserConfiguration.PatternSkippingMode.Disabled;
         ForeachAnnotation = UseAnnotations;
         TypesOptimization = UseAnnotations;
         if (userConfiguration.FoldersToSkip != null)
