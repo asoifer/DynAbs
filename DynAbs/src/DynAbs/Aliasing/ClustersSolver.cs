@@ -1301,7 +1301,7 @@ namespace DynAbs.Aliasing.CS
                         var tk = new TypeKind(otherNodes[et.ParamIndex.Value].TypeKind);
                         if (!initNodes.ContainsKey(tk))
                             initNodes[tk] = CSUtils.CreateReferenceComparedPTGHashSet();
-                        initNodes[tk].Add(otherNodes[et.ParamIndex.Value]);
+                        initNodes[tk].Add(otherNodes[et.ParamIndex.Value].Find());
                     }
                     else if (!et.ParamIndex.HasValue)
                         foreach (var ot in otherNodes)
@@ -1309,7 +1309,7 @@ namespace DynAbs.Aliasing.CS
                             var tk = new TypeKind(ot.TypeKind);
                             if (!initNodes.ContainsKey(tk))
                                 initNodes[tk] = CSUtils.CreateReferenceComparedPTGHashSet();
-                            initNodes[tk].Add(ot);
+                            initNodes[tk].Add(ot.Find());
                         }
                 }
                 else
@@ -1554,7 +1554,7 @@ namespace DynAbs.Aliasing.CS
 
                 foreach (var v in tks.Value)
                 {
-                    if (exceptedStructs != null && exceptedStructs.Any(x => x.ID == v.ID))
+                    if (exceptedStructs != null && exceptedStructs.Any(x => x.Find() == v))
                     {
                         init[tks.Key].Add(v);
                         continue;
