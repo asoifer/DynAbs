@@ -9,7 +9,7 @@ namespace DynAbs.Tracing
     /// Discards the loop iterations that would repeat the last processed one. The decision is taken when the condition of the loop is entered,
     /// because only then the previous iteration has been processed completely.
     /// </summary>
-    public class LOTraceReceiver : ITraceReceiver
+    public class LOTraceReceiver : IRewindableTraceReceiver
     {
         class OpenLoop
         {
@@ -72,6 +72,14 @@ namespace DynAbs.Tracing
                     history.Add(info);
             }
             return info;
+        }
+
+        public void Return(IReadOnlyCollection<TraceInfo> lastEvents)
+        {
+            traceReceiver.ReturnToBuffer(new Queue<TraceInfo>(lastEvents));
+            ReceivedCounter -= lastEvents.Count;
+            if (openLoops.Count > 0)
+                history.RemoveRange(history.Count - lastEvents.Count, lastEvents.Count);
         }
 
         public TraceInfo ObserveNext()

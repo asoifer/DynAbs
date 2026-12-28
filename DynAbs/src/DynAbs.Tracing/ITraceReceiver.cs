@@ -13,4 +13,12 @@ namespace DynAbs.Tracing
         TraceInfo ObserveNext();
         void StopReceiving();
     }
+
+    public interface IRewindableTraceReceiver : ITraceReceiver
+    {
+        /// <summary>
+        /// Gives back the last received events, that will be received again
+        /// </summary>
+        void Return(IReadOnlyCollection<TraceInfo> lastEvents);
+    }
 }
