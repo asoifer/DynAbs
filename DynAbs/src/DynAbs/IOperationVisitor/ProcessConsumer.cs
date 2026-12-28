@@ -156,7 +156,7 @@ namespace DynAbs
             PatternSkipper.OpenUnit openCall = null;
             if (_patternSkipper != null && enterMethodStatement.TraceType is TraceType.EnterMethod or TraceType.EnterStaticMethod)
             {
-                openCall = _patternSkipper.EnterCall(controlDependency, syntaxNode is not (LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax));
+                openCall = _patternSkipper.EnterCall(controlDependency, !CanAccessCallerVariables, typeArguments);
                 if (openCall?.Skipped == true)
                 {
                     _broker.ExitMethod(enterMethodStatement, _returnObject, _returnExceptionTerm, null);
@@ -999,7 +999,7 @@ namespace DynAbs
         {
             if (_patternSkipper != null)
             {
-                var iteration = _patternSkipper.NextIteration(_openIterations.GetValueOrDefault(statement), ExceptionTerm == null);
+                var iteration = _patternSkipper.NextIteration(_openIterations.GetValueOrDefault(statement), ExceptionTerm == null, !CanAccessCallerVariables, _typeArguments);
                 _openIterations[statement] = iteration;
                 if (iteration?.Skipped == true)
                     _broker.SliceCriteriaReached = _traceConsumer.SliceCriteriaReached();
@@ -1025,6 +1025,8 @@ namespace DynAbs
             _broker.NextLoopIteration();
             _openLoops.Peek().ExceptionAtStart = ExceptionTerm;
         }
+
+        bool CanAccessCallerVariables => _methodNode is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax;
 
         void ExitInnermostLoop()
         {

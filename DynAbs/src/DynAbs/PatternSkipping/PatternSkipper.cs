@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using DynAbs.Aliasing.CS;
 using DynAbs.Tracing;
+using Microsoft.CodeAnalysis;
 
 namespace DynAbs;
 
@@ -59,13 +60,14 @@ class PatternSkipper
     /// Must be called after entering the method and before processing its body
     /// </summary>
     /// <param name="canBeStable">False if the method can access variables of its caller</param>
+    /// <param name="typeArguments">Those of the method and its class. They decide which static fields the generic code uses</param>
     /// <returns>Null if the call can't be identified in the trace. If it's skipped, only the exit of the method is left to process</returns>
-    public OpenUnit EnterCall(Stmt invocation, bool canBeStable)
+    public OpenUnit EnterCall(Stmt invocation, bool canBeStable, IDictionary<ITypeSymbol, ITypeSymbol> typeArguments)
     {
         if (!TryGetCurrentUnit(out var unit))
             return null;
 
-        var state = StateOf(unit);
+        var state = StateOf(unit, typeArguments);
         versions.Commit();
         solver.JoinCall(state);
         state.ControlVertex = JoinVertices(invocation, state.ControlVertex, controlManagement.CallVertex);
@@ -76,7 +78,7 @@ class PatternSkipper
             Unit = unit,
             ChangesAtStart = versions.Changes,
             SlicesAtStart = slicesCount(),
-            NeverStable = !canBeStable || solver.HasRefParameters
+            NeverStable = !canBeStable || solver.HasRefParameters || state.HasSeveralTypeArguments
         };
         if (IsStable(unit))
             SkipOrAudit(call);
@@ -87,8 +89,7 @@ class PatternSkipper
     public void ExitCall(OpenUnit call, bool completed)
     {
         versions.Commit();
-        if (!call.NeverStable)
-            Close(call, completed);
+        Close(call, completed);
     }
     #endregion
 
@@ -97,13 +98,14 @@ class PatternSkipper
     /// Ends an iteration (null if there isn't one) and starts the next one, after skipping those that can't change anything
     /// </summary>
     /// <param name="completed">False if there is a pending exception</param>
+    /// <param name="canBeStable">False if the method can access variables of its caller</param>
     /// <returns>Null if the iteration can't be identified in the trace</returns>
-    public OpenUnit NextIteration(OpenUnit previous, bool completed)
+    public OpenUnit NextIteration(OpenUnit previous, bool completed, bool canBeStable, IDictionary<ITypeSymbol, ITypeSymbol> typeArguments)
     {
         if (!TryGetCurrentUnit(out var unit))
             return null;
 
-        var state = StateOf(unit);
+        var state = StateOf(unit, typeArguments);
         var lastNameBeforeLoop = previous?.LastNameBeforeLoop ?? Globals.TermInternalCounter;
         versions.Commit();
         solver.JoinIteration(state, lastNameBeforeLoop);
@@ -116,6 +118,7 @@ class PatternSkipper
             Unit = unit,
             ChangesAtStart = versions.Changes,
             SlicesAtStart = slicesCount(),
+            NeverStable = !canBeStable || state.HasSeveralTypeArguments,
             LastNameBeforeLoop = lastNameBeforeLoop
         };
         while (completed && !iteration.Audited && IsStable(iteration.Unit))
@@ -159,12 +162,29 @@ class PatternSkipper
         return unit != PatternTraceReceiver.NoUnit;
     }
 
-    JoinedState StateOf(int unit)
+    JoinedState StateOf(int unit, IDictionary<ITypeSymbol, ITypeSymbol> typeArguments)
     {
         var owner = trace.OwnerOf(unit);
         if (!states.TryGetValue(owner, out var state))
-            states[owner] = state = new JoinedState();
+            states[owner] = state = new JoinedState() { TypeArguments = typeArguments };
+        else if (!state.HasSeveralTypeArguments && !AreSame(state.TypeArguments, typeArguments))
+        {
+            state.HasSeveralTypeArguments = true;
+            versions.MarkChanged();
+        }
         return state;
+    }
+
+    static bool AreSame(IDictionary<ITypeSymbol, ITypeSymbol> a, IDictionary<ITypeSymbol, ITypeSymbol> b)
+    {
+        if (ReferenceEquals(a, b))
+            return true;
+        if (a == null || b == null || a.Count != b.Count)
+            return false;
+        foreach (var x in a)
+            if (!b.TryGetValue(x.Key, out var type) || !SymbolEqualityComparer.Default.Equals(x.Value, type))
+                return false;
+        return true;
     }
 
     void SkipOrAudit(OpenUnit unit)
@@ -183,7 +203,7 @@ class PatternSkipper
 
     void Close(OpenUnit unit, bool completed)
     {
-        if (!trace.CanSkip(unit.Unit))
+        if (unit.NeverStable || !trace.CanSkip(unit.Unit))
             return;
         if (completed && versions.Changes == unit.ChangesAtStart && slicesCount() == unit.SlicesAtStart)
         {
