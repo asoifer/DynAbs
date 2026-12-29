@@ -695,6 +695,8 @@ namespace DynAbs
             return returnTerms;
         }
 
+        readonly Dictionary<CSharpSyntaxNode, IOperation> _operations = new Dictionary<CSharpSyntaxNode, IOperation>(ReferenceEqualityComparer.Instance);
+
         IOperation GetOperation(CSharpSyntaxNode syntaxNode)
         {
             if (syntaxNode is ParenthesizedExpressionSyntax)
@@ -706,8 +708,12 @@ namespace DynAbs
             if (syntaxNode is PostfixUnaryExpressionSyntax && ((PostfixUnaryExpressionSyntax)syntaxNode).OperatorToken.ValueText == "!")
                 syntaxNode = ((PostfixUnaryExpressionSyntax)syntaxNode).Operand;
 
-            var p_semanticModel = _semanticModelsContainer.GetBySyntaxNode(syntaxNode);
-            var p_operation = p_semanticModel.GetOperation(syntaxNode);
+            if (!_operations.TryGetValue(syntaxNode, out var p_operation))
+            {
+                var p_semanticModel = _semanticModelsContainer.GetBySyntaxNode(syntaxNode);
+                p_operation = p_semanticModel.GetOperation(syntaxNode);
+                _operations[syntaxNode] = p_operation;
+            }
             return p_operation;
         }
 

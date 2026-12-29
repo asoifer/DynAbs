@@ -17,7 +17,7 @@ namespace DynAbs
 
         public static bool Compatibles(ISlicerSymbol a, ISlicerSymbol b)
         {
-            var initialTime = System.DateTime.Now;
+            var initialTime = Clock.Now;
 
             IDictionary<ISlicerSymbol, bool> firstEntry;
             if (complexTypesCache.TryGetValue(a, out firstEntry))
@@ -50,7 +50,7 @@ namespace DynAbs
                 complexTypesCache[a] = new Dictionary<ISlicerSymbol, bool>();
             complexTypesCache[a][b] = returnValue;
 
-            Globals.TypesTimeCompatibles += System.DateTime.Now.Subtract(initialTime).TotalMilliseconds;
+            Globals.TypesTimeCompatibles += Clock.Now.Subtract(initialTime).TotalMilliseconds;
 
             return returnValue;
         }
@@ -106,7 +106,7 @@ namespace DynAbs
 
         public static ISlicerSymbol GetFieldSymbol(ISlicerSymbol symbol, string name)
         {
-            var initialTime = System.DateTime.Now;
+            var initialTime = Clock.Now;
 
             ISlicerSymbol returnValue = null;
             if (symbol.Symbol == null)
@@ -145,13 +145,13 @@ namespace DynAbs
                 }
             }
 
-            Globals.TypesTimeGetFieldSymbol += System.DateTime.Now.Subtract(initialTime).TotalMilliseconds;
+            Globals.TypesTimeGetFieldSymbol += Clock.Now.Subtract(initialTime).TotalMilliseconds;
             return returnValue;
         }
 
         public static ISlicerSymbol GetMin(ISlicerSymbol a, ISlicerSymbol b)
         {
-            var initialTime = System.DateTime.Now;
+            var initialTime = Clock.Now;
             ISlicerSymbol returnValue = null;
 
             if (a == b)
@@ -185,7 +185,7 @@ namespace DynAbs
                 returnValue = b;
             }
 
-            Globals.TypesTimeGetMin += System.DateTime.Now.Subtract(initialTime).TotalMilliseconds;
+            Globals.TypesTimeGetMin += Clock.Now.Subtract(initialTime).TotalMilliseconds;
             return returnValue;
         }
 

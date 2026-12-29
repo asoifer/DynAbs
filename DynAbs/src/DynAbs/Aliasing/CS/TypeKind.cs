@@ -8,8 +8,9 @@ namespace DynAbs.Aliasing.CS
 {
     class TypeKind
     {
-        public ISlicerSymbol Type { get; internal set; }
-        public string Kind { get; internal set; }
+        public ISlicerSymbol Type { get; }
+        public string Kind { get; }
+        int? hashCode;
 
         public TypeKind(ISlicerSymbol Type, string Kind = Globals.DefaultKind) 
         {
@@ -60,14 +61,16 @@ namespace DynAbs.Aliasing.CS
 
         public override bool Equals(object obj)
         {
+            if (ReferenceEquals(this, obj))
+                return true;
+
             TypeKind other = (TypeKind)obj;
             return this.Type.Equals(other.Type) && this.Kind.Equals(other.Kind);
         }
 
         public override int GetHashCode()
         {
-            return Type.GetHashCode() + 13 * Kind.GetHashCode();
-            //return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+            return hashCode ??= Type.GetHashCode() + 13 * Kind.GetHashCode();
         }
 
         public override string ToString()

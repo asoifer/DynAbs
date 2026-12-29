@@ -83,6 +83,8 @@ public class MainTraceConsumer
 
         IBroker _originalBroker = null;
 
+        Clock.Enabled = Globals.TimeMeasurement || !string.IsNullOrWhiteSpace(_configuration.User.results.debugInternalSolverProfileFile);
+
         if (Globals.TimeMeasurement)
         {
             // Cleaning globals

@@ -384,7 +384,7 @@ namespace DynAbs.Aliasing.CS
         public void Havoc(Term receiver, List<Term> arguments, Term returnValue,
             Func<Stmt, ISet<uint>, uint> GetDGNode, AnnotationWithData ad, Stmt invocationPoint)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
             if (ad == null)
             {
                 if (Globals.optimize_types)
@@ -392,7 +392,7 @@ namespace DynAbs.Aliasing.CS
                 else
                     Havoc(receiver, arguments, returnValue, GetDGNode, invocationPoint);
                 cspeed_total_havoc++;
-                tspeed_total_havoc = tspeed_total_havoc.Add(DateTime.Now.Subtract(st));
+                tspeed_total_havoc = tspeed_total_havoc.Add(Clock.Now.Subtract(st));
             }
             else
             {
@@ -419,13 +419,13 @@ namespace DynAbs.Aliasing.CS
                 SetW(dgv, receiver, arguments, returnValue, otherNodes, ad);
                 SetCN(dgv, receiver, arguments, returnValue, otherNodes, ad);
                 cannot_total_havoc++;
-                tannot_total_havoc = tannot_total_havoc.Add(DateTime.Now.Subtract(st));
+                tannot_total_havoc = tannot_total_havoc.Add(Clock.Now.Subtract(st));
             }
         }
 
         public void Havoc(Term receiver, List<Term> arguments, Term returnValue, Func<Stmt, ISet<uint>, uint> GetDGNode, Stmt invocationPoint)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
 
             var allArgs = new List<Term>();
             if (receiver != null)
@@ -443,13 +443,13 @@ namespace DynAbs.Aliasing.CS
             foreach (var t in reachableNodes.Item2.SelectMany(x => x.Rep.LastDefs.SelectMany(y => y.Value)))
                 uses.UnionWith(t.Value);
 
-            tspeed_havoc_uses = tspeed_havoc_uses.Add(DateTime.Now.Subtract(st));
-            st = DateTime.Now;
+            tspeed_havoc_uses = tspeed_havoc_uses.Add(Clock.Now.Subtract(st));
+            st = Clock.Now;
 
             var lastDef = GetDGNode(invocationPoint, uses);
 
             //cspeed_havoc_dg.Add(uses.Count);
-            tspeed_havoc_add_dg = tspeed_havoc_add_dg.Add(DateTime.Now.Subtract(st));
+            tspeed_havoc_add_dg = tspeed_havoc_add_dg.Add(Clock.Now.Subtract(st));
 
             // DG
             var region = CreateRegion(invocationPoint);
@@ -469,7 +469,7 @@ namespace DynAbs.Aliasing.CS
             // Como en todo esto hay una región hay un múltiple, entonces todo quedaría en múltiple
             if (ALL.Count > 0)
             {
-                st = DateTime.Now;
+                st = Clock.Now;
 
                 var v = ALL.First();
                 ALL.Remove(v);
@@ -491,7 +491,7 @@ namespace DynAbs.Aliasing.CS
 
                 V.Rep.Union(new Cluster(new TypeKind(ISlicerSymbol.CreateObjectSymbol()), Field.SIGMA_OBJ, ld));
 
-                tspeed_unions = tspeed_unions.Add(DateTime.Now.Subtract(st));
+                tspeed_unions = tspeed_unions.Add(Clock.Now.Subtract(st));
             }
 
             foreach (var p in allArgs.Where(x => x.ReferencedTerm != null && x.ReferencedTerm.IsOutOrRef))
@@ -504,7 +504,7 @@ namespace DynAbs.Aliasing.CS
 
         public void HavocOPT(Term receiver, List<Term> arguments, Term returnValue, Func<Stmt, ISet<uint>, uint> GetDGNode, Stmt invocationPoint)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
 
             var allArgs = new List<Term>();
             if (receiver != null)
@@ -522,13 +522,13 @@ namespace DynAbs.Aliasing.CS
             foreach (var t in reachableNodes.Item2.SelectMany(x => x.Rep.LastDefs.SelectMany(y => y.Value)))
                 uses.UnionWith(t.Value);
 
-            tspeed_havoc_uses = tspeed_havoc_uses.Add(DateTime.Now.Subtract(st));
-            st = DateTime.Now;
+            tspeed_havoc_uses = tspeed_havoc_uses.Add(Clock.Now.Subtract(st));
+            st = Clock.Now;
 
             var lastDef = GetDGNode(invocationPoint, uses);
 
             //cspeed_havoc_dg.Add(uses.Count);
-            tspeed_havoc_add_dg = tspeed_havoc_add_dg.Add(DateTime.Now.Subtract(st));
+            tspeed_havoc_add_dg = tspeed_havoc_add_dg.Add(Clock.Now.Subtract(st));
 
             // DG
             var region = CreateRegion(invocationPoint);
@@ -581,7 +581,7 @@ namespace DynAbs.Aliasing.CS
                 ALL.Add(rv);
 
             // Como en todo esto hay una región hay un múltiple, entonces todo quedaría en múltiple
-            st = DateTime.Now;
+            st = Clock.Now;
 
             foreach (var w in ALL)
                 AddLambdaLinkOPT(region, w);
@@ -591,7 +591,7 @@ namespace DynAbs.Aliasing.CS
                 ;
             V.Rep.CurrentHavocRegion = false;
 
-            tspeed_unions = tspeed_unions.Add(DateTime.Now.Subtract(st));
+            tspeed_unions = tspeed_unions.Add(Clock.Now.Subtract(st));
 
             foreach (var p in allArgs.Where(x => x.ReferencedTerm != null && x.ReferencedTerm.IsOutOrRef))
             {
@@ -831,7 +831,7 @@ namespace DynAbs.Aliasing.CS
 
         HashSet<PtgVertex> BFS(IEnumerable<PtgVertex> from, HashSet<PtgVertex> visited)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
             cfullbfs++;
 
             var toVisit = CSUtils.CreateReferenceComparedPTGHashSet();
@@ -864,7 +864,7 @@ namespace DynAbs.Aliasing.CS
                                 toVisit.Add(n);
             }
 
-            tfullbfs = tfullbfs.Add(DateTime.Now.Subtract(st));
+            tfullbfs = tfullbfs.Add(Clock.Now.Subtract(st));
             return visited;
         }
 
@@ -1268,7 +1268,7 @@ namespace DynAbs.Aliasing.CS
 
         Dictionary<TypeKind, HashSet<PtgVertex>> aPt(Term receiver, List<Term> arguments, Term returnValue, List<PtgVertex> otherNodes, List<ET> met, AnnotationWithData ad)
         {
-            var startTime = DateTime.Now;
+            var startTime = Clock.Now;
             cannot_apt++;
             var returnSet = new Dictionary<TypeKind, HashSet<PtgVertex>>();
             foreach (var et in met)
@@ -1311,30 +1311,30 @@ namespace DynAbs.Aliasing.CS
                     foreach (var t in terms)
                     {
                         // 1. Obtenemos los nodos del grafo a los cuales hace referencia nuestro término
-                        var start_apt1 = DateTime.Now;
+                        var start_apt1 = Clock.Now;
                         var tNodes = aPt(t);
-                        tannot_apt_sub1 = tannot_apt_sub1.Add(DateTime.Now.Subtract(start_apt1));
+                        tannot_apt_sub1 = tannot_apt_sub1.Add(Clock.Now.Subtract(start_apt1));
 
                         if (tNodes != null)
                         {
-                            start_apt1 = DateTime.Now;
+                            start_apt1 = Clock.Now;
                             Merge(initNodes, tNodes);
-                            tannot_apt_merge = tannot_apt_merge.Add(DateTime.Now.Subtract(start_apt1));
+                            tannot_apt_merge = tannot_apt_merge.Add(Clock.Now.Subtract(start_apt1));
                         }
                     }
                 }
 
                 // 2: Si hay que moverse, nos movemos por todo lo que hay que moverse
-                var start_apt2 = DateTime.Now;
+                var start_apt2 = Clock.Now;
                 var nodes = aPt(initNodes, et.chainOfFields, et.untilType, et.ofType, et.ofKind, ad);
-                tannot_apt_sub2 = tannot_apt_sub2.Add(DateTime.Now.Subtract(start_apt2));
+                tannot_apt_sub2 = tannot_apt_sub2.Add(Clock.Now.Subtract(start_apt2));
 
-                start_apt2 = DateTime.Now;
+                start_apt2 = Clock.Now;
                 Merge(returnSet, nodes);
-                tannot_apt_merge = tannot_apt_merge.Add(DateTime.Now.Subtract(start_apt2));
+                tannot_apt_merge = tannot_apt_merge.Add(Clock.Now.Subtract(start_apt2));
             }
 
-            tannot_apt = tannot_apt.Add(DateTime.Now.Subtract(startTime));
+            tannot_apt = tannot_apt.Add(Clock.Now.Subtract(startTime));
             return returnSet;
         }
 
@@ -1428,7 +1428,7 @@ namespace DynAbs.Aliasing.CS
 
         HashSet<PtgVertex> FullBFS_UntilType(IEnumerable<PtgVertex> from, List<ETType> untilType, IDictionary<ETType, ISlicerSymbol> mapping)
         {
-            var startTime = DateTime.Now;
+            var startTime = Clock.Now;
             cannot_fullbfs_ut++;
 
             var visited = CSUtils.CreateReferenceComparedPTGHashSet();
@@ -1484,7 +1484,7 @@ namespace DynAbs.Aliasing.CS
                                     toVisit_ofType.Add(n);
             }
 
-            tannot_fullbfs_ut = tannot_fullbfs_ut.Add(DateTime.Now.Subtract(startTime));
+            tannot_fullbfs_ut = tannot_fullbfs_ut.Add(Clock.Now.Subtract(startTime));
             return visited;
         }
 
@@ -1518,6 +1518,7 @@ namespace DynAbs.Aliasing.CS
         {
             // TODO STATIC (Just return the same but as multiple)
             var toUpdate = new Dictionary<PtgVertex, PtgVertex>();
+            var pending = new Queue<PtgVertex>();
             var alreadyCopied = new Dictionary<PtgVertex, PtgVertex>();
             var init = new Dictionary<TypeKind, HashSet<PtgVertex>>();
 
@@ -1544,6 +1545,7 @@ namespace DynAbs.Aliasing.CS
                     {
                         var vc = new PtgVertex(v);
                         toUpdate.Add(v, vc);
+                        pending.Enqueue(v);
                         init[tks.Key].Add(vc);
                     }
                     //else
@@ -1553,9 +1555,8 @@ namespace DynAbs.Aliasing.CS
                 // Keep the "Find" in toUpdate
                 while (toUpdate.Count > 0)
                 {
-                    var kv = toUpdate.First();
-                    var v = kv.Key;
-                    var vc = kv.Value;
+                    var v = pending.Dequeue();
+                    var vc = toUpdate[v];
 
                     foreach (var tftv in v.Rep.Targets)
                     {
@@ -1574,6 +1575,7 @@ namespace DynAbs.Aliasing.CS
                                             {
                                                 wc = new PtgVertex(w);
                                                 toUpdate.Add(w, wc);
+                                                pending.Enqueue(w);
                                             }
                                             else
                                                 wc = toUpdate[w];

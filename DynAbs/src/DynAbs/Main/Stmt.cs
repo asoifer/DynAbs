@@ -66,11 +66,20 @@ namespace DynAbs
         {
             try
             { 
+                var statementNodes = Globals.InstrumentationResult.StatementNodes;
+                if (statementNodes.TryGetValue((FileId, SpanStart, SpanEnd), out var known))
+                {
+                    syntaxNode = known.Node;
+                    Line = known.Line;
+                    return;
+                }
+
                 var ast = Globals.InstrumentationResult.fileIdToSyntaxTree[FileId];
                 var span = Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(SpanStart, SpanEnd);
                 syntaxNode = (CSharpSyntaxNode)ast.GetCompilationUnitRoot().FindNode(span);
                 var lineInRoslyn = syntaxNode.GetStatementContainer().GetLocation().GetLineSpan().StartLinePosition.Line;
                 Line = lineInRoslyn + 1;
+                statementNodes[(FileId, SpanStart, SpanEnd)] = (syntaxNode, Line);
             }
             catch
             {
