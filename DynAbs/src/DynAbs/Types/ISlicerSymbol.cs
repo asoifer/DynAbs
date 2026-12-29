@@ -9,14 +9,18 @@ namespace DynAbs
 {
     public class ISlicerSymbol
     {
-        public ITypeSymbol Symbol { get; internal set; }
-        public bool IsNullSymbol { get; internal set; }
-        public bool IsAnonymous { get; internal set; }
-        public bool IsObject { get; internal set; }
-        public bool IsMethod { get; internal set; }
+        public ITypeSymbol Symbol { get; private set; }
+        public bool IsNullSymbol { get; private set; }
+        public bool IsAnonymous { get; private set; }
+        public bool IsObject { get; private set; }
+        public bool IsMethod { get; private set; }
         public bool IsScalar { get { return (!IsObject) && (!IsAnonymous) && (Symbol == null || !Symbol.IsNotScalar()); } }
         public bool IsStruct { get { return Symbol != null && Symbol.CustomIsStruct(); } }
         
+        string symbolText;
+        string SymbolText => symbolText ??= Symbol.ToString();
+        int? hashCode;
+
         static ISlicerSymbol NullSlicerSymbol { get; set; }
         static ISlicerSymbol AnonymousSlicerSymbol { get; set; }
         static ISlicerSymbol LambdaSlicerSymbol { get; set; }
@@ -82,7 +86,7 @@ namespace DynAbs
 
             // En muchos casos la comparación de tipos da false cuando no lo es
             // En esos casos la comparación de strings es la posta porque te encadena los tipos bien sino es un lío... (lamentablemente)
-            return a.Symbol.ToString() == b.Symbol.ToString();
+            return a.SymbolText == b.SymbolText;
         }
 
         public static bool operator !=(ISlicerSymbol a, ISlicerSymbol b)
@@ -96,6 +100,11 @@ namespace DynAbs
         }
 
         public override int GetHashCode()
+        {
+            return hashCode ??= ComputeHashCode();
+        }
+
+        int ComputeHashCode()
         {
             if (this.IsNullSymbol)
                 return 1;

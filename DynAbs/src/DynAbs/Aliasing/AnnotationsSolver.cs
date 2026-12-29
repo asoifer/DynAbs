@@ -248,7 +248,7 @@ namespace DynAbs
 
         ISet<PtgVertex> aPt(Term receiver, List<Term> arguments, Term returnValue, List<PtgVertex> otherNodes, List<ET> met, AnnotationWithData ad)
         {
-            var startTime = DateTime.Now;
+            var startTime = Clock.Now;
             capt++;
 
             var returnSet = SolverUtils.CreateReferenceComparedPTGHashSet();
@@ -293,7 +293,7 @@ namespace DynAbs
                 returnSet.UnionWith(nodes);
             }
 
-            tapt += DateTime.Now.Subtract(startTime).TotalMilliseconds;
+            tapt += Clock.Now.Subtract(startTime).TotalMilliseconds;
             return returnSet;
         }
 
@@ -320,7 +320,7 @@ namespace DynAbs
 
         ISet<PtgVertex> FullBFS_UntilType(ISet<PtgVertex> vertices, List<ETType> untilType, IDictionary<ETType, ISlicerSymbol> mapping)
         {
-            var startTime = DateTime.Now;
+            var startTime = Clock.Now;
             cfull_bfs_t++;
 
             var visited = SolverUtils.CreateReferenceComparedPTGHashSet();
@@ -383,7 +383,7 @@ namespace DynAbs
                             toVisit_ofType.Add(v);
             }
 
-            tfull_bfs_t += DateTime.Now.Subtract(startTime).TotalMilliseconds;
+            tfull_bfs_t += Clock.Now.Subtract(startTime).TotalMilliseconds;
             nfull_bfs_t.Add(visited.Count);
             return visited;
         }
@@ -393,7 +393,7 @@ namespace DynAbs
             if (untilType != null && untilType.Count > 0)
                 return FullBFS_UntilType(vertices, untilType, mapping);
 
-            var startTime = DateTime.Now;
+            var startTime = Clock.Now;
             cfull_bfs++;
 
             var visited = SolverUtils.CreateReferenceComparedPTGHashSet();
@@ -426,7 +426,7 @@ namespace DynAbs
                         toVisit.Add(v);
             }
 
-            tfull_bfs += DateTime.Now.Subtract(startTime).TotalMilliseconds;
+            tfull_bfs += Clock.Now.Subtract(startTime).TotalMilliseconds;
             nfull_bfs.Add(visited.Count);
             return visited;
         }

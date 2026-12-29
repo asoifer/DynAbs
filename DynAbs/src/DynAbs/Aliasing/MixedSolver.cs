@@ -51,12 +51,12 @@ namespace DynAbs
         public void Havoc(Term receiver, List<Term> arguments, Term returnValue,
             Func<Stmt, ISet<uint>, uint> GetDGNode, AnnotationWithData ad, Stmt invocationPoint)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
             if (ad == null)
             {
                 Havoc(receiver, arguments, returnValue, GetDGNode, invocationPoint);
                 cspeed_total_havoc++;
-                tspeed_total_havoc = tspeed_total_havoc.Add(DateTime.Now.Subtract(st));
+                tspeed_total_havoc = tspeed_total_havoc.Add(Clock.Now.Subtract(st));
             }
             else
             {
@@ -67,14 +67,14 @@ namespace DynAbs
                 SetW(dgv, receiver, arguments, returnValue, otherNodes, ad);
                 SetCN(dgv, receiver, arguments, returnValue, otherNodes, ad);
                 cannot_total_havoc++;
-                tannot_total_havoc = tannot_total_havoc.Add(DateTime.Now.Subtract(st));
+                tannot_total_havoc = tannot_total_havoc.Add(Clock.Now.Subtract(st));
             }
         }
 
         public void Havoc(Term receiver, List<Term> arguments, Term returnValue, 
             Func<Stmt, ISet<uint>, uint> GetDGNode, Stmt invocationPoint)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
 
             var allArgs = new List<Term>();
             if (receiver != null)
@@ -94,13 +94,13 @@ namespace DynAbs
             foreach (var t in reachableNodes.Item2.SelectMany(x => x.FieldsLastDef.SelectMany(y => y.Value)))
                 uses.Add(t);
 
-            tspeed_havoc_uses = tspeed_havoc_uses.Add(DateTime.Now.Subtract(st));
-            st = DateTime.Now;
+            tspeed_havoc_uses = tspeed_havoc_uses.Add(Clock.Now.Subtract(st));
+            st = Clock.Now;
 
             var lastDef = GetDGNode(invocationPoint, uses);
             cspeed_havoc_dg.Add(uses.Count);
 
-            tspeed_havoc_add_dg = tspeed_havoc_add_dg.Add(DateTime.Now.Subtract(st));
+            tspeed_havoc_add_dg = tspeed_havoc_add_dg.Add(Clock.Now.Subtract(st));
 
             foreach (var p in allArgs.Where(x => x.ReferencedTerm != null && x.ReferencedTerm.IsOutOrRef))
                 LastDef_Set(p.ReferencedTerm, lastDef);
@@ -108,7 +108,7 @@ namespace DynAbs
             // Obtenemos el HUB
             var hub = CreateHub(returnValue, lastDef, ReturnVertexType.Default, invocationPoint);
 
-            st = DateTime.Now;
+            st = Clock.Now;
             reachableNodes.Item2.Add(hub);
             var diccByType = UnionByType(reachableNodes.Item2);
 
@@ -121,8 +121,8 @@ namespace DynAbs
             //    hub.Union(reachable, reachableNodes.Item2);
             //}
 
-            tspeed_union_by_type = tspeed_union_by_type.Add(DateTime.Now.Subtract(st));
-            st = DateTime.Now;
+            tspeed_union_by_type = tspeed_union_by_type.Add(Clock.Now.Subtract(st));
+            st = Clock.Now;
 
             // Parámetros
             foreach (var reachable in reachableNodes.Item1)
@@ -160,8 +160,8 @@ namespace DynAbs
                 }
             }
 
-            tspeed_havoc_item1 = tspeed_havoc_item1.Add(DateTime.Now.Subtract(st));
-            st = DateTime.Now;
+            tspeed_havoc_item1 = tspeed_havoc_item1.Add(Clock.Now.Subtract(st));
+            st = Clock.Now;
 
             cspeed_dict_by_type_evol.Add(diccByType.Count);
             foreach (var kv in diccByType)
@@ -181,7 +181,7 @@ namespace DynAbs
                         kv.Value.AddVertex(EdgeType.Sigma, kv2.Value.Find());
             }
 
-            tspeed_havoc_item2 = tspeed_havoc_item2.Add(DateTime.Now.Subtract(st));
+            tspeed_havoc_item2 = tspeed_havoc_item2.Add(Clock.Now.Subtract(st));
         }
 
         public override void SaveResults(string graphEvolutionFile, string internalProfileFile)
@@ -459,7 +459,7 @@ namespace DynAbs
 
         ISet<PtgVertex> aPt(Term receiver, List<Term> arguments, Term returnValue, List<PtgVertex> otherNodes, List<ET> met, AnnotationWithData ad)
         {
-            var startTime = DateTime.Now;
+            var startTime = Clock.Now;
             cannot_apt++;
 
             var returnSet = SolverUtils.CreateReferenceComparedPTGHashSet();
@@ -504,7 +504,7 @@ namespace DynAbs
                 returnSet.UnionWith(nodes);
             }
 
-            tannot_apt = tannot_apt.Add(DateTime.Now.Subtract(startTime));
+            tannot_apt = tannot_apt.Add(Clock.Now.Subtract(startTime));
             return returnSet;
         }
 
@@ -541,7 +541,7 @@ namespace DynAbs
 
         ISet<PtgVertex> FullBFS_UntilType(ISet<PtgVertex> vertices, List<ETType> untilType, IDictionary<ETType, ISlicerSymbol> mapping)
         {
-            var startTime = DateTime.Now;
+            var startTime = Clock.Now;
             cannot_fullbfs_ut++;
 
             var visited = SolverUtils.CreateReferenceComparedPTGHashSet();
@@ -646,7 +646,7 @@ namespace DynAbs
                 }
             }
 
-            tannot_fullbfs_ut = tannot_fullbfs_ut.Add(DateTime.Now.Subtract(startTime));
+            tannot_fullbfs_ut = tannot_fullbfs_ut.Add(Clock.Now.Subtract(startTime));
             return visited;
         }
         #endregion
@@ -673,7 +673,7 @@ namespace DynAbs
 
         void LambdaClosure(ISet<PtgVertex> vertices, ISet<PtgVertex> visited)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
             var toVisit = SolverUtils.CreateReferenceComparedPTGHashSet();
 
             foreach (var v in vertices)
@@ -696,12 +696,12 @@ namespace DynAbs
                 foreach (var v in t.LambdaVertex.Where(x => x.Find() != t))
                     toVisit.Add(v.Find());
             }
-            tlambda_closure = tlambda_closure.Add(DateTime.Now.Subtract(st));
+            tlambda_closure = tlambda_closure.Add(Clock.Now.Subtract(st));
         }
 
         public override void FullBFS(ISet<PtgVertex> vertices, ISet<PtgVertex> visited)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
             var toVisit = SolverUtils.CreateReferenceComparedPTGHashSet();
 
             foreach (var v in vertices)
@@ -735,7 +735,7 @@ namespace DynAbs
                         toVisit.Add(v.Find());
             }
 
-            thavoc_fullbfs = thavoc_fullbfs.Add(DateTime.Now.Subtract(st));
+            thavoc_fullbfs = thavoc_fullbfs.Add(Clock.Now.Subtract(st));
         }
 
         /// <summary>
@@ -822,7 +822,7 @@ namespace DynAbs
         public override ISet<PtgVertex> aPt(ScopeContainer scope, Term term, ISet<uint> lastDefinitions = null)
         {
             capt++;
-            var st = DateTime.Now;
+            var st = Clock.Now;
             // 1. Obtenemos los nodos del grafo a los cuales hace referencia nuestro término
             var ev = EntryVertexForTerm(scope, term, lastDefinitions);
             if (ev == null)
@@ -837,7 +837,7 @@ namespace DynAbs
             // CASO A: si el término tiene un solo campo, lo clausuramos por lambda y listo
             if (term.IsVar)
             {
-                tannot_apt = tannot_apt.Add(DateTime.Now.Subtract(st));
+                tannot_apt = tannot_apt.Add(Clock.Now.Subtract(st));
                 //capt_dg.Add(closure.Count);
                 return closure;
             }
@@ -848,7 +848,7 @@ namespace DynAbs
                 currentSet = PtgPointsTo(currentSet, term[i], term[i].Symbol, lastDefinitions);
 
             // Se retorna el último current set, que es el conjunto correspondiente al término que recibimos (a la última parte)
-            tapt = tapt.Add(DateTime.Now.Subtract(st));
+            tapt = tapt.Add(Clock.Now.Subtract(st));
             //capt_dg.Add(closure.Count);
             return currentSet;
         }

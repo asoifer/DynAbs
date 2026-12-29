@@ -29,7 +29,7 @@ namespace DynAbs
 
         public void Havoc_EjesInvertidos(Term receiver, List<Term> arguments, Term returnValue, Func<Stmt, ISet<uint>, uint> GetDGNode, AnnotationWithData ad, Stmt invocationPoint)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
 
             var allArgs = new List<Term>();
             if (receiver != null)
@@ -49,13 +49,13 @@ namespace DynAbs
             foreach (var t in reachableNodes.Item2.SelectMany(x => x.FieldsLastDef.SelectMany(y => y.Value)))
                 uses.Add(t);
 
-            thavoc_uses = thavoc_uses.Add(DateTime.Now.Subtract(st));
-            st = DateTime.Now;
+            thavoc_uses = thavoc_uses.Add(Clock.Now.Subtract(st));
+            st = Clock.Now;
 
             var lastDef = GetDGNode(invocationPoint, uses);
             chavoc_dg.Add(uses.Count);
 
-            thavoc_add_dg = thavoc_add_dg.Add(DateTime.Now.Subtract(st));
+            thavoc_add_dg = thavoc_add_dg.Add(Clock.Now.Subtract(st));
 
             foreach (var p in allArgs.Where(x => x.ReferencedTerm != null && x.ReferencedTerm.IsOutOrRef))
                 LastDef_Set(p.ReferencedTerm, lastDef);
@@ -63,7 +63,7 @@ namespace DynAbs
             // Obtenemos el HUB
             var hub = CreateHub(returnValue, lastDef, ReturnVertexType.Default, invocationPoint);
 
-            st = DateTime.Now;
+            st = Clock.Now;
             foreach (var reachable in reachableNodes.Item2)
             {
                 // TODO: CHEQUEAR XXX NO ESTOY SEGURO
@@ -73,8 +73,8 @@ namespace DynAbs
                 hub.Union(reachable, reachableNodes.Item2);
             }
 
-            thavoc_item2 = thavoc_item2.Add(DateTime.Now.Subtract(st));
-            st = DateTime.Now;
+            thavoc_item2 = thavoc_item2.Add(Clock.Now.Subtract(st));
+            st = Clock.Now;
 
             // Parámetros
             var parent = hub.Find();
@@ -99,7 +99,7 @@ namespace DynAbs
                 }
             }
 
-            thavoc_item1 = thavoc_item1.Add(DateTime.Now.Subtract(st));
+            thavoc_item1 = thavoc_item1.Add(Clock.Now.Subtract(st));
 
             // Actualizamos el SIGMA de la componente conexa
             if (!Globals.optimize_union_find_set && Globals.clean_last_def && parent != hub)
@@ -113,7 +113,7 @@ namespace DynAbs
 
         public void Havoc(Term receiver, List<Term> arguments, Term returnValue, Func<Stmt, ISet<uint>, uint> GetDGNode, AnnotationWithData ad, Stmt invocationPoint)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
 
             var allArgs = new List<Term>();
             if (receiver != null)
@@ -133,13 +133,13 @@ namespace DynAbs
             foreach (var t in reachableNodes.Item2.SelectMany(x => x.FieldsLastDef.SelectMany(y => y.Value)))
                 uses.Add(t);
 
-            thavoc_uses = thavoc_uses.Add(DateTime.Now.Subtract(st));
-            st = DateTime.Now;
+            thavoc_uses = thavoc_uses.Add(Clock.Now.Subtract(st));
+            st = Clock.Now;
 
             var lastDef = GetDGNode(invocationPoint, uses);
             chavoc_dg.Add(uses.Count);
 
-            thavoc_add_dg = thavoc_add_dg.Add(DateTime.Now.Subtract(st));
+            thavoc_add_dg = thavoc_add_dg.Add(Clock.Now.Subtract(st));
             
             foreach (var p in allArgs.Where(x => x.ReferencedTerm != null && x.ReferencedTerm.IsOutOrRef))
                 LastDef_Set(p.ReferencedTerm, lastDef);
@@ -147,7 +147,7 @@ namespace DynAbs
             // Obtenemos el HUB
             var hub = CreateHub(returnValue, lastDef, ReturnVertexType.Default, invocationPoint);
 
-            st = DateTime.Now;
+            st = Clock.Now;
 
             // Parámetros
             foreach (var reachable in reachableNodes.Item1)
@@ -182,8 +182,8 @@ namespace DynAbs
                 }
             }
 
-            thavoc_item1 = thavoc_item1.Add(DateTime.Now.Subtract(st));
-            st = DateTime.Now;
+            thavoc_item1 = thavoc_item1.Add(Clock.Now.Subtract(st));
+            st = Clock.Now;
 
             foreach(var reachable in reachableNodes.Item2)
             {
@@ -194,7 +194,7 @@ namespace DynAbs
                 hub.Union(reachable, reachableNodes.Item2);
             }
 
-            thavoc_item2 = thavoc_item2.Add(DateTime.Now.Subtract(st));
+            thavoc_item2 = thavoc_item2.Add(Clock.Now.Subtract(st));
 
             // Actualizamos el SIGMA de la componente conexa
             if (!Globals.optimize_union_find_set && Globals.clean_last_def) 
@@ -251,7 +251,7 @@ namespace DynAbs
         #region Private
         void LambdaClosure(ISet<PtgVertex> vertices, ISet<PtgVertex> visited)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
             var toVisit = SolverUtils.CreateReferenceComparedPTGHashSet();
 
             foreach (var v in vertices)
@@ -274,12 +274,12 @@ namespace DynAbs
                 foreach (var v in t.LambdaVertex.Where(x => x.Find() != t))
                     toVisit.Add(v.Find());
             }
-            tlambda_closure = tlambda_closure.Add(DateTime.Now.Subtract(st));
+            tlambda_closure = tlambda_closure.Add(Clock.Now.Subtract(st));
         }
 
         public override void FullBFS(ISet<PtgVertex> vertices, ISet<PtgVertex> visited)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
             var toVisit = SolverUtils.CreateReferenceComparedPTGHashSet();
 
             foreach (var v in vertices)
@@ -313,7 +313,7 @@ namespace DynAbs
                         toVisit.Add(v.Find());
             }
 
-            thavoc_fullbfs = thavoc_fullbfs.Add(DateTime.Now.Subtract(st));
+            thavoc_fullbfs = thavoc_fullbfs.Add(Clock.Now.Subtract(st));
         }
 
         /// <summary>
@@ -399,7 +399,7 @@ namespace DynAbs
         /// </summary>
         public override ISet<PtgVertex> aPt(ScopeContainer scope, Term term, ISet<uint> lastDefinitions = null)
         {
-            var st = DateTime.Now;
+            var st = Clock.Now;
             // 1. Obtenemos los nodos del grafo a los cuales hace referencia nuestro término
             var ev = EntryVertexForTerm(scope, term, lastDefinitions);
             if (ev == null)
@@ -414,7 +414,7 @@ namespace DynAbs
             // CASO A: si el término tiene un solo campo, lo clausuramos por lambda y listo
             if (term.IsVar) 
             {
-                tapt = tapt.Add(DateTime.Now.Subtract(st));
+                tapt = tapt.Add(Clock.Now.Subtract(st));
                 //capt_dg.Add(closure.Count);
                 return closure;
             }
@@ -425,7 +425,7 @@ namespace DynAbs
                 currentSet = PtgPointsTo(currentSet, term[i], term[i].Symbol, lastDefinitions);
 
             // Se retorna el último current set, que es el conjunto correspondiente al término que recibimos (a la última parte)
-            tapt = tapt.Add(DateTime.Now.Subtract(st));
+            tapt = tapt.Add(Clock.Now.Subtract(st));
             //capt_dg.Add(closure.Count);
             return currentSet;
         }

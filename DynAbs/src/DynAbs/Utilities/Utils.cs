@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using QuikGraph;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -161,7 +162,14 @@ namespace DynAbs
             }
         }
 
+        static readonly ConcurrentDictionary<ITypeSymbol, bool> hasDefaultValue = new ConcurrentDictionary<ITypeSymbol, bool>(SymbolEqualityComparer.Default);
+
         public static bool HasDefaultValue(ITypeSymbol scalarType)
+        {
+            return hasDefaultValue.GetOrAdd(scalarType, ComputeHasDefaultValue);
+        }
+
+        static bool ComputeHasDefaultValue(ITypeSymbol scalarType)
         {
             if (scalarType.Name == "Nullable")
                 scalarType = ((INamedTypeSymbol)scalarType).TypeArguments.Single();

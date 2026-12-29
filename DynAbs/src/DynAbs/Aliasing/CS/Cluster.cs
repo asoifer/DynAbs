@@ -146,19 +146,23 @@ namespace DynAbs.Aliasing.CS
 
             // Targets ==> Everything for the single type
             var mySingleDictionary = this.Targets.Single().Value.Single().Value;
+            var updatedTypes = new HashSet<TypeKind>();
             foreach (var t in other.Targets)
             {
                 foreach (var f in t.Value)
                 {
                     foreach (var t2 in f.Value)
                     {
-                        if (!mySingleDictionary.ContainsKey(t2.Key))
+                        var otherTargets = t2.Value.Select(x => x.Find());
+
+                        // The first time we replace our targets by their current representatives, then we only add the new ones
+                        if (!updatedTypes.Add(t2.Key))
+                            mySingleDictionary[t2.Key].UnionWith(otherTargets);
+                        else if (mySingleDictionary.TryGetValue(t2.Key, out var myTargets))
                             mySingleDictionary[t2.Key] = CSUtils.CreateReferenceComparedPTGHashSet(
-                                other.Targets[t.Key][f.Key][t2.Key].Select(x => x.Find()));
+                                myTargets.Select(x => x.Find()).Concat(otherTargets));
                         else
-                            mySingleDictionary[t2.Key] = CSUtils.CreateReferenceComparedPTGHashSet(
-                                mySingleDictionary[t2.Key].Select(x => x.Find()).Concat(
-                                    other.Targets[t.Key][f.Key][t2.Key].Select(x => x.Find())));
+                            mySingleDictionary[t2.Key] = CSUtils.CreateReferenceComparedPTGHashSet(otherTargets);
                     }
                 }
             }

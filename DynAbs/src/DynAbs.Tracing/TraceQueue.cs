@@ -9,8 +9,9 @@ namespace DynAbs.Tracing
 {
     class TraceQueue
     {
-        bool IsEmpty = true;
         Queue<TraceInfo> queue;
+        // Only the consumer uses it, so it can read many events after taking the lock once
+        Queue<TraceInfo> taken = new Queue<TraceInfo>();
 
         public bool IsAddingComplete { get; set; }
 
@@ -21,23 +22,9 @@ namespace DynAbs.Tracing
 
         internal TraceInfo Take()
         {
-            TraceInfo info = null;
-            lock (this)
-            {
-                while (!IsAddingComplete && IsEmpty)
-                    Monitor.Wait(this, 1000);
-                if (IsEmpty && IsAddingComplete) return null;
-                info = queue.Dequeue();
-                if (queue.Count == 0)
-                {
-                    IsEmpty = true;
-                }
-            }
-            if (info == null)
-            {
-                throw new Exception("Info cannot be null");
-            }
-            return info;
+            if (!FillTaken())
+                return null;
+            return taken.Dequeue() ?? throw new Exception("Info cannot be null");
         }
 
         internal void Add(TraceInfo trace)
@@ -46,24 +33,30 @@ namespace DynAbs.Tracing
             {
                 queue.Enqueue(trace);
                 if (queue.Count == 1)
-                {
-                    IsEmpty = false;
                     Monitor.Pulse(this);
-                }
             }
         }
 
         internal TraceInfo Peek()
         {
-            TraceInfo info = null;
-            lock (this)
+            return FillTaken() ? taken.Peek() : null;
+        }
+
+        /// <summary>
+        /// Waits for events if there are none left to consume. Returns false when the trace has ended.
+        /// </summary>
+        bool FillTaken()
+        {
+            if (taken.Count == 0)
             {
-                while (!IsAddingComplete && IsEmpty)
-                    Monitor.Wait(this, 1000);
-                if (IsEmpty && IsAddingComplete) return null;
-                info = queue.Peek();
+                lock (this)
+                {
+                    while (!IsAddingComplete && queue.Count == 0)
+                        Monitor.Wait(this, 1000);
+                    (queue, taken) = (taken, queue);
+                }
             }
-            return info;
+            return taken.Count > 0;
         }
     }
 }
