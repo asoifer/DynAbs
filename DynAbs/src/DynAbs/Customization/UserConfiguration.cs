@@ -103,6 +103,9 @@ namespace DynAbs
             public bool includeAllUses { get; set; }
             public bool staticMode { get; set; }
             public bool loopsOptimization { get; set; }
+            // Skips the calls and loop iterations that repeat patterns already analysed, instead of what loopsOptimization does.
+            // Needs the static mode, the Clusters memory model and the SubsumedDependencyGraph.
+            public PatternSkippingMode patternSkipping { get; set; }
             public bool skipTraceEnabled { get; set; }
             public MemoryModelKind memoryModel { get; set; }
             public DependencyGraphKind dependencyGraph { get; set; }
@@ -119,6 +122,14 @@ namespace DynAbs
             Speed,
             Mixed,
             SingleObject
+        }
+
+        public enum PatternSkippingMode
+        {
+            Disabled,
+            Enabled,
+            // Processes what would be skipped, and tells whether it changed something
+            Audit
         }
 
         public enum DependencyGraphKind

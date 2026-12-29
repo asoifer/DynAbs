@@ -112,6 +112,31 @@ namespace DynAbs
             return new ControlSnapshot(currentCall.ControlDependencies, currentCall.DGInfo);
         }
 
+        #region Joined states
+        CallInfo CurrentCall => mainControlFlowStack.Peek();
+
+        internal Stmt CurrentMethod => CurrentCall.EnterMethodStatement;
+
+        /// <summary>
+        /// What the current call depends on, or 0
+        /// </summary>
+        internal uint CallVertex
+        {
+            get => CurrentCall.DGVertex ?? 0;
+            set
+            {
+                if (value != 0)
+                    CurrentCall.DGVertex = value;
+            }
+        }
+
+        internal Dictionary<Stmt, uint> ConditionVertices => CurrentCall.DGInfo;
+
+        internal Stmt[] ControlStack => CurrentCall.ControlDependencies.ToArray();
+
+        internal bool HasControlStack(Stmt[] stack) => stack != null && CurrentCall.ControlDependencies.SequenceEqual(stack);
+        #endregion
+
         public static bool IsLoopOrSwitchStatement(Stmt conditionStmt)
         {
             var controlStmt = conditionStmt.CSharpSyntaxNode;

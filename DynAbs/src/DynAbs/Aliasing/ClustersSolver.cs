@@ -9,7 +9,7 @@ using StaticModeKey = System.ValueTuple<DynAbs.Stmt, DynAbs.Aliasing.CS.TypeKind
 
 namespace DynAbs.Aliasing.CS
 {
-    class ClustersSolver : IAliasingSolver
+    partial class ClustersSolver : IAliasingSolver
     {
         #region Performance properties 
         public TimeSpan tfullbfs = new TimeSpan(0);
@@ -53,12 +53,14 @@ namespace DynAbs.Aliasing.CS
         Stack<Scope> LocalStack = new Stack<Scope>();
         Scope Global = new Scope() { LastDefs = new Dictionary<Field, IntSetWithData>() { { new Field("AUXGLOBAL", ISlicerSymbol.CreateObjectSymbol()), new IntSetWithData(new HashSet<uint>(), 0, false) } } };
         Scope ScopeFor(Term t) => t.IsGlobal ? Global : LocalStack.Peek();
-        LoopStateJournal Journal = new LoopStateJournal();
+        LoopStateJournal LoopJournal = new LoopStateJournal();
+        WriteJournal Journal;
         #endregion
 
         public ClustersSolver(UserSliceConfiguration userSliceConfiguration)
         {
             Configuration = userSliceConfiguration;
+            Journal = LoopJournal;
         }
 
         public void EnterMethodAndBind(string methodSymbol, List<Term> actualParams, List<Term> formalParams, Term receiver, Term @this)
@@ -103,6 +105,9 @@ namespace DynAbs.Aliasing.CS
                 }
             }
 
+            if (lastScope.JoinedState != null && exceptionTerm == null)
+                return JoinReturnValue(lastScope, term);
+
             // Si no hay return value o no tenemos ningún término a quien devolver algo, retornamos
             ISet<uint> returnValue = null;
             if (term != null && lastScope.ReturnValue != null)
@@ -132,7 +137,7 @@ namespace DynAbs.Aliasing.CS
 
         public void AssignRV(Term term)
         {
-            Journal.MarkChanged(LocalStack.Peek().Birth);
+            Journal.MarkChanged(LocalStack.Peek());
             LocalStack.Peek().ReturnValue = term;
         }
 
@@ -339,6 +344,8 @@ namespace DynAbs.Aliasing.CS
             {
                 if (scope.LastDefs.ContainsKey(term.First))
                 {
+                    if (weak && Versions != null)
+                        lastDef = new HashSet<uint>(VersionsDG.NotCovered(lastDef, scope.LastDefs[term.First].IntSet));
                     if (weak)
                         lastDef.UnionWith(scope.LastDefs[term.First].IntSet);
                     Journal.BeforeLastDefsWrite(scope, term.First, lastDef);
@@ -599,7 +606,7 @@ namespace DynAbs.Aliasing.CS
             var keys = currentScope.LastDefs.Where(x => x.Value.IsTemporal).Select(x => x.Key).ToList();
             foreach (var k in keys)
             {
-                Journal.MarkChanged(currentScope.Birth);
+                Journal.MarkChanged(currentScope);
                 currentScope.PointsTo.Remove(k);
                 currentScope.LastDefs.Remove(k);
             }
@@ -702,25 +709,25 @@ namespace DynAbs.Aliasing.CS
         #region Loops optimization
         public bool Converged()
         {
-            return Journal.Converged();
+            return LoopJournal.Converged();
         }
 
         public void EnterLoop()
         {
             if (Configuration.LoopsOptimizationEnabled)
-                Journal.EnterLoop();
+                LoopJournal.EnterLoop();
         }
 
         public void NextLoopIteration()
         {
             if (Configuration.LoopsOptimizationEnabled)
-                Journal.NextIteration();
+                LoopJournal.NextIteration();
         }
 
         public void ExitLoop()
         {
             if (Configuration.LoopsOptimizationEnabled)
-                Journal.ExitLoop();
+                LoopJournal.ExitLoop();
         }
 
         void SetTargets(Scope scope, Field variable, Dictionary<TypeKind, HashSet<PtgVertex>> targets)
@@ -731,6 +738,11 @@ namespace DynAbs.Aliasing.CS
 
         void WeakUpdate(Cluster cluster, Cluster added)
         {
+            if (Versions != null)
+            {
+                UnionWithoutCovered(cluster, added);
+                return;
+            }
             if (Journal.Active)
             {
                 if (cluster.IsHavocRegion)

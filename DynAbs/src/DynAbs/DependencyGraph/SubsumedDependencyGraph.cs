@@ -105,6 +105,52 @@ class SubsumedDependencyGraph : IDependencyGraph
     }
     #endregion
 
+    #region Joins
+    StmtSet Reach(ICollection<uint> vertices) =>
+        vertices.Count == 1 ? reachableStmts[vertices.First()] : StmtSet.Union(vertices.Select(x => reachableStmts[x]));
+
+    public bool ReachSame(ISet<uint> a, ISet<uint> b) => a.SetEquals(b) || Reach(a).Equals(Reach(b));
+
+    /// <summary>
+    /// Returns the vertices that reach some statement that the covering ones don't reach
+    /// </summary>
+    public List<uint> NotCovered(IEnumerable<uint> vertices, ICollection<uint> covering)
+    {
+        var result = new List<uint>();
+        StmtSet reach = null;
+        foreach (var vertex in vertices)
+        {
+            if (covering.Contains(vertex))
+                continue;
+            reach ??= Reach(covering);
+            if (!reachableStmts[vertex].IsSubsetOf(reach))
+                result.Add(vertex);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Returns a vertex that reaches everything that the given ones reach. It's one of them if it's enough, or a new one for the statement.
+    /// Zero means that there is no vertex.
+    /// </summary>
+    public uint Join(Stmt stmt, uint a, uint b)
+    {
+        if (b == 0 || a == b)
+            return a;
+        if (a == 0)
+            return b;
+        if (reachableStmts[b].IsSubsetOf(reachableStmts[a]))
+            return a;
+        if (reachableStmts[a].IsSubsetOf(reachableStmts[b]))
+            return b;
+
+        var lastVertex = lastVertexAdded;
+        var result = AddVertex(stmt, new HashSet<uint>() { a, b });
+        lastVertexAdded = lastVertex;
+        return result;
+    }
+    #endregion
+
     #region Results
     public ISet<Stmt> Slice()
     {

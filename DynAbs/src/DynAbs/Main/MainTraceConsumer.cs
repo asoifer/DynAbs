@@ -18,6 +18,7 @@ public class MainTraceConsumer
     ISemanticModelsContainer _semanticModelsContainer;
     TermFactory _termFactory;
     ExecutedStatementsContainer _executedStatements;
+    PatternSkipper _patternSkipper;
 
     // Information
     public TimeSpan elapsedTime { internal set; get; }
@@ -42,6 +43,8 @@ public class MainTraceConsumer
         IDependencyGraph _tempDependencyGraph = 
             _configuration.User?.customization?.dependencyGraph == UserConfiguration.DependencyGraphKind.SubsumedDependencyGraph ?
                 new SubsumedDependencyGraph() : new CustomDynamicDependencyGraph();
+
+        var _controlManagement = new ControlManagement();
 
         IAliasingSolver _tempAliasingSolver = null;
         var memoryModelKind = _configuration.User?.customization != null ?
@@ -71,17 +74,25 @@ public class MainTraceConsumer
                 break;
         }
 
-        if (_tempAliasingSolver is DynAbs.Aliasing.CS.ClustersSolver clustersSolver)
+        var clustersSolver = _tempAliasingSolver as DynAbs.Aliasing.CS.ClustersSolver;
+        if (clustersSolver != null)
             clustersSolver.StaticModeEnabled = userSliceConfiguration.StaticModeEnabled;
 
         _tempAliasingSolver = new TermInitializerSolver(_tempAliasingSolver);
 
-        _traceReceiver = Globals.loops_optimization_enabled ? 
+        var skipPatterns = _configuration.PatternSkipping != UserConfiguration.PatternSkippingMode.Disabled;
+        if (skipPatterns && (clustersSolver == null || !clustersSolver.StaticModeEnabled || _tempDependencyGraph is not SubsumedDependencyGraph))
+            throw new SlicerException("patternSkipping needs the static mode, the Clusters memory model and the SubsumedDependencyGraph");
+
+        _traceReceiver = skipPatterns ? new PatternTraceReceiver(traceInput) : Globals.loops_optimization_enabled ? 
             new LOTraceReceiver(traceInput) : (ITraceReceiver)new TraceReceiver(_configuration, traceInput);
         var _tempTraceConsumer = (_configuration.User.criteria.mode == UserConfiguration.Criteria.CriteriaMode.AtEnd) 
             ? new TraceConsumer(_configuration, _traceReceiver) : new TraceConsumer(_configuration, _traceReceiver, fileLines);
 
         IBroker _originalBroker = null;
+        if (skipPatterns)
+            _patternSkipper = new PatternSkipper(_configuration.PatternSkipping, (PatternTraceReceiver)_traceReceiver, _tempTraceConsumer, clustersSolver,
+                (SubsumedDependencyGraph)_tempDependencyGraph, _controlManagement, () => _broker.SlicesSummaryData.Count);
 
         if (Globals.TimeMeasurement)
         {
@@ -90,7 +101,7 @@ public class MainTraceConsumer
             _dependencyGraph = new PerformanceTestDependencyGraph(_tempDependencyGraph);
             _aliasingSolver = new PerformanceTestAliasingSolver(_tempAliasingSolver);
             _traceConsumer = new PerformanceTestTraceConsumer(_tempTraceConsumer);
-            _originalBroker = new Broker(userSliceConfiguration, _aliasingSolver, _dependencyGraph, new ControlManagement());
+            _originalBroker = new Broker(userSliceConfiguration, _aliasingSolver, _dependencyGraph, _controlManagement);
             _broker = new PerformanceTestBroker(new TermInitializerBroker(_originalBroker));
         }
         else
@@ -98,7 +109,7 @@ public class MainTraceConsumer
             _dependencyGraph = _tempDependencyGraph;
             _aliasingSolver = _tempAliasingSolver;
             _traceConsumer = _tempTraceConsumer;
-            _originalBroker = new Broker(userSliceConfiguration, _aliasingSolver, _dependencyGraph, new ControlManagement());
+            _originalBroker = new Broker(userSliceConfiguration, _aliasingSolver, _dependencyGraph, _controlManagement);
             _broker = new TermInitializerBroker(_originalBroker);
         }
 
@@ -127,16 +138,17 @@ public class MainTraceConsumer
         }
         else
         {
-            var processconsumer = new ProcessConsumer(_configuration, _traceConsumer, _broker, _semanticModelsContainer, Globals.InstrumentationResult, _termFactory, _executedStatements);
+            var processconsumer = new ProcessConsumer(_configuration, _traceConsumer, _broker, _semanticModelsContainer, Globals.InstrumentationResult, _termFactory, _executedStatements, _patternSkipper);
             processconsumer.FirstProcess(out tempEntryPointClassName);
             resultSummarydata = _broker.SlicesSummaryData;
         }
+        if (_patternSkipper?.AuditResult != null)
+            Utils.Print(_patternSkipper.AuditResult);
         Utils.Print("Finalizing... " + DateTime.Now.ToString("HH:mm"));
         entryPointClassName = tempEntryPointClassName;
         elapsedTime = DateTime.Now.Subtract(Globals.start_time);
         totalTraceLines = _traceConsumer.TotalTracedLines;
-        totalSkippedTrace = _traceReceiver is LOTraceReceiver ? ((LOTraceReceiver)_traceReceiver).SkippedCounter : (double?)null;
-        totalReceivedTrace = _traceReceiver is LOTraceReceiver ? ((LOTraceReceiver)_traceReceiver).ReceivedCounter : (double?)null;
+        (totalSkippedTrace, totalReceivedTrace) = GetSkippingCounters(_traceReceiver);
         totalStatementLines = _executedStatements.ExecutedStatmentsCounter;
         distinctStatementLines = _executedStatements.DistinctExecutedLines;
 
@@ -147,6 +159,13 @@ public class MainTraceConsumer
             resultSummarydata = new List<ResultSummaryData>() { data };
         }
     }
+
+    internal static (double? Skipped, double? Received) GetSkippingCounters(ITraceReceiver traceReceiver) => traceReceiver switch
+    {
+        LOTraceReceiver loops => (loops.SkippedCounter, loops.ReceivedCounter),
+        PatternTraceReceiver patterns => (patterns.SkippedCounter, patterns.ReceivedCounter),
+        _ => (null, null)
+    };
 
     public List<ResultSummaryData> GetDataForeachSlice() { return resultSummarydata; }
     public List<ISet<Stmt>> GetSlicedStatements() { return _broker.GetSlices(); }

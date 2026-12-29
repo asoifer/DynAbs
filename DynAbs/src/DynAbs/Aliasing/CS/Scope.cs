@@ -22,5 +22,7 @@ namespace DynAbs.Aliasing.CS
         public List<Term> Arguments { get; set; }
         public List<Term> Parameters { get; set; }
         public Term ReturnValue { get; set; }
+        // Null if the method was entered without joining its state with the previous calls
+        public JoinedState JoinedState { get; set; }
     }
 }

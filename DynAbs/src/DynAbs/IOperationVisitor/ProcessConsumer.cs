@@ -14,14 +14,15 @@ namespace DynAbs
     public partial class ProcessConsumer
     {
         #region Constructor
-        public ProcessConsumer(
+        internal ProcessConsumer(
             UserSliceConfiguration userSliceConfiguration, 
             ITraceConsumer traceConsumer,
             IBroker broker,
             ISemanticModelsContainer semanticModelsContainer,
             InstrumentationResult instrumentationResult,
             TermFactory termFactory,
-            ExecutedStatementsContainer executedStatements)
+            ExecutedStatementsContainer executedStatements,
+            PatternSkipper patternSkipper)
         {
             _configuration = userSliceConfiguration;
             _traceConsumer = traceConsumer;
@@ -30,6 +31,7 @@ namespace DynAbs
             _termFactory = termFactory;
             _broker = broker;
             _executedStatements = executedStatements;
+            _patternSkipper = patternSkipper;
             _usingStack = new Stack<Term>();
         }
         #endregion
@@ -151,6 +153,17 @@ namespace DynAbs
                 }
 
 
+            PatternSkipper.OpenUnit openCall = null;
+            if (_patternSkipper != null && enterMethodStatement.TraceType is TraceType.EnterMethod or TraceType.EnterStaticMethod)
+            {
+                openCall = _patternSkipper.EnterCall(controlDependency, !CanAccessCallerVariables, typeArguments);
+                if (openCall?.Skipped == true)
+                {
+                    _broker.ExitMethod(enterMethodStatement, _returnObject, _returnExceptionTerm, null);
+                    return true;
+                }
+            }
+
             if (!isStatic && (syntaxNode is ConstructorDeclarationSyntax || syntaxNode is ClassDeclarationSyntax || syntaxNode is StructDeclarationSyntax))
                 HandleBaseConstructor(term, syntaxNode);
 
@@ -158,7 +171,17 @@ namespace DynAbs
             if (enterMethodStatement.TraceType == TraceType.BaseCall)
                 GetNextStatement(TraceType.EnterConstructor);
 
-            BodyConsume();
+            var completed = false;
+            try
+            {
+                BodyConsume();
+                completed = ExceptionTerm == null;
+            }
+            finally
+            {
+                if (openCall != null)
+                    _patternSkipper.ExitCall(openCall, completed);
+            }
             return true;
         }
 
@@ -186,7 +209,7 @@ namespace DynAbs
                     if (isDispose)
                         break;
 
-                    var processconsumer = new ProcessConsumer(_configuration, _traceConsumer, _broker, _semanticModelsContainer, Globals.InstrumentationResult, _termFactory, _executedStatements);
+                    var processconsumer = new ProcessConsumer(_configuration, _traceConsumer, _broker, _semanticModelsContainer, Globals.InstrumentationResult, _termFactory, _executedStatements, _patternSkipper);
                     entryPointClassName = nextStmt.FileName;
                     // TODO: Si es estático pero devuelve algo no lo estamos capturando
                     //if (isStatic)
@@ -363,7 +386,7 @@ namespace DynAbs
         {
             Term retExceptionTerm = controlDependency != null ? _termFactory.Create(controlDependency.CSharpSyntaxNode, ISlicerSymbol.CreateObjectSymbol()) : null;
             
-            var processConsumer = new ProcessConsumer(_configuration, _traceConsumer, _broker, _semanticModelsContainer, _instrumentationResult, _termFactory, _executedStatements);
+            var processConsumer = new ProcessConsumer(_configuration, _traceConsumer, _broker, _semanticModelsContainer, _instrumentationResult, _termFactory, _executedStatements, _patternSkipper);
             try
             {
                 return processConsumer.Process(term, argumentList, @this, controlDependency, typeArguments, retExceptionTerm);
@@ -962,6 +985,7 @@ namespace DynAbs
         {
             if (DynAbs.ControlManagement.IsLoopStatement(statement))
             {
+                _openIterations.Remove(statement);
                 var isOpen = _openLoops.Any(x => x.Statement.Equals(statement));
                 while (isOpen)
                 {
@@ -973,6 +997,15 @@ namespace DynAbs
 
         void EnterLoopIteration(Stmt statement)
         {
+            if (_patternSkipper != null)
+            {
+                var iteration = _patternSkipper.NextIteration(_openIterations.GetValueOrDefault(statement), ExceptionTerm == null, !CanAccessCallerVariables, _typeArguments);
+                _openIterations[statement] = iteration;
+                if (iteration?.Skipped == true)
+                    _broker.SliceCriteriaReached = _traceConsumer.SliceCriteriaReached();
+                return;
+            }
+
             if (!_openLoops.Any(x => x.Statement.Equals(statement)))
             {
                 _openLoops.Push(new OpenLoop() { Statement = statement, EnteredStaticMode = _broker.EnterStaticMode(), ExceptionAtStart = ExceptionTerm });
@@ -992,6 +1025,8 @@ namespace DynAbs
             _broker.NextLoopIteration();
             _openLoops.Peek().ExceptionAtStart = ExceptionTerm;
         }
+
+        bool CanAccessCallerVariables => _methodNode is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax;
 
         void ExitInnermostLoop()
         {
@@ -1167,12 +1202,17 @@ namespace DynAbs
 
             yieldReturnValuesContainer = _termFactory.Create(node,
                     ISlicerSymbol.Create(((ITypeSymbol)_semanticModelsContainer.GetBySyntaxNode((CSharpSyntaxNode)_methodNode)
-                    .GetSymbolInfo(returnType).Symbol)), false, TermFactory.GetFreshName(), false);
+                    .GetSymbolInfo(returnType).Symbol)), false, NameThatSurvivesIterations("yielded"), false);
 
             _broker.HandleNonInstrumentedMethod(new List<Term>(), null, new List<Term>(), yieldReturnValuesContainer,
                 ((ITypeSymbol)_semanticModelsContainer.GetBySyntaxNode((CSharpSyntaxNode)_methodNode)
                 .GetSymbolInfo(returnType).Symbol), "ctor");
         }
+
+        /// <summary>
+        /// The temporaries of an iteration are removed when it ends, so the ones that the next iterations read need a name of their own
+        /// </summary>
+        string NameThatSurvivesIterations(string name) => _patternSkipper != null ? name : TermFactory.GetFreshName();
 
         void HandleUnknownInvocation(Stmt currentStatement)
         {

@@ -49,6 +49,11 @@ namespace DynAbs
                 TaskContinuationOptions.ExecuteSynchronously);
         }
 
+        /// <summary>
+        /// True if there are statements that were received from the trace, but not consumed yet
+        /// </summary>
+        public bool HasBufferedStatements => buffer.Count > 0;
+
         public Stmt GetNextStatement(bool consume)
         {
             Stmt returnValue;
