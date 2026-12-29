@@ -83,6 +83,14 @@ namespace DynAbs
             return (++Globals.TermInternalCounter).ToString();
         }
 
+        /// <summary>
+        /// Returns the number of a name given by <see cref="GetFreshName"/>, or 0 for any other name
+        /// </summary>
+        public static int FreshNumber(Field field)
+        {
+            return field != null && char.IsDigit(field.Value[0]) && int.TryParse(field.Value, out var number) ? number : 0;
+        }
+
         public static string GetFileTextBySyntaxNodeName(string syntaxNodeName)
         {
             var fileId = Convert.ToInt32(syntaxNodeName.Split('/')[0]);

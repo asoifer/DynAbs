@@ -209,6 +209,11 @@ namespace DynAbs
             _broker.ExitLoop();
         }
 
+        public bool Converged()
+        {
+            return _broker.Converged();
+        }
+
         void CheckTerm(Term term)
         {
             if (term != null && term.Parts.Any(x => x.Symbol == null || (!x.Symbol.IsAnonymous && !x.Symbol.IsNullSymbol && !x.Symbol.IsObject && x.Symbol.Symbol == null)))

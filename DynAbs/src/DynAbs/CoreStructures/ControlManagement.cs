@@ -106,6 +106,12 @@ namespace DynAbs
             callGraph.PrintGraph(path);
         }
 
+        public ControlSnapshot TakeSnapshot()
+        {
+            var currentCall = mainControlFlowStack.Peek();
+            return new ControlSnapshot(currentCall.ControlDependencies, currentCall.DGInfo);
+        }
+
         public static bool IsLoopOrSwitchStatement(Stmt conditionStmt)
         {
             var controlStmt = conditionStmt.CSharpSyntaxNode;

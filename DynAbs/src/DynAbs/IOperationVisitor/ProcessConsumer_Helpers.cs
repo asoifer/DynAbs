@@ -197,10 +197,7 @@ namespace DynAbs
                     HandleFinalCatch(_traceConsumer.GetNextStatement());
                 else if (nextStatement.TraceType == TraceType.ExitLoopByException)
                 {
-                    var tobj = _enterLoopSet.Where(x => x.Key.FileId == nextStatement.FileId && x.Key.SpanStart == nextStatement.SpanStart && x.Key.SpanEnd == nextStatement.SpanEnd).First();
-                    if (tobj.Value)
-                        _broker.ExitStaticMode();
-                    _enterLoopSet.Remove(tobj.Key);
+                    ExitLoop(nextStatement);
                     CheckExceptions();
                 }
             }
@@ -353,12 +350,7 @@ namespace DynAbs
                     HandleInstrumentedMethod((Stmt)null /*XXX: para mi está bien*/, null, null, null, typesDictionary);
                 else if (tmp.TraceType == TraceType.ExitLoopByException)
                 {
-                    var tobj = _enterLoopSet.Where(x => x.Key.FileId == tmp.FileId && x.Key.SpanStart == tmp.SpanStart && x.Key.SpanEnd == tmp.SpanEnd).FirstOrDefault();
-                    if (tobj.Key == null)
-                        ;
-                    if (tobj.Value)
-                        _broker.ExitStaticMode();
-                    _enterLoopSet.Remove(tobj.Key);
+                    ExitLoop(tmp);
                     _traceConsumer.GetNextStatement();
                 }
                 //else if(tmp.TraceType == TraceType.SimpleStatement)
@@ -492,7 +484,7 @@ namespace DynAbs
             var nextStmt = ObserveNextStatement();
             while (nextStmt.TraceType == TraceType.ExitLoop)
             {
-                GetNextStatement();
+                ExitLoop(GetNextStatement());
                 nextStmt = ObserveNextStatement();
             }
         }

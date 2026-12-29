@@ -25,7 +25,7 @@ namespace DynAbs.Aliasing.CS
             IsReadOnly = false;
             Parent = this;
             Rank = 0;
-            Rep = new Cluster(TypeKind, true);
+            Rep = new Cluster(TypeKind, true) { Birth = ID };
         }
 
         public PtgVertex(TypeKind typeKind, bool multiple)
@@ -36,7 +36,7 @@ namespace DynAbs.Aliasing.CS
             IsReadOnly = false;
             Parent = this;
             Rank = 0;
-            Rep = new Cluster(TypeKind, !multiple);
+            Rep = new Cluster(TypeKind, !multiple) { Birth = ID };
         }
 
         public PtgVertex(PtgVertex other)
@@ -47,7 +47,7 @@ namespace DynAbs.Aliasing.CS
             IsReadOnly = false;
             Rank = 0;
             Parent = this;
-            Rep = new Cluster(TypeKind, !IsMultiple);
+            Rep = new Cluster(TypeKind, !IsMultiple) { Birth = ID };
         }
 
         public PtgVertex Find()

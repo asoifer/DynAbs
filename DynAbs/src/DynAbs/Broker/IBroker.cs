@@ -71,6 +71,10 @@ namespace DynAbs
         void EnterLoop();
         void NextLoopIteration();
         void ExitLoop();
+        /// <summary>
+        /// True if the last iteration of the innermost loop left the whole state of the analysis as it was, so repeating it has no effect
+        /// </summary>
+        bool Converged();
 
         List<ResultSummaryData> SlicesSummaryData { get; }
 

@@ -13,6 +13,8 @@ namespace DynAbs
         UserSliceConfiguration _configuration;
         ITraceReceiver _traceReceiver;
         TraceBufferedQueue buffer = new TraceBufferedQueue();
+        // Events received by the current search, in order, that haven't been consumed
+        readonly List<(Stmt Stmt, TraceInfo Info)> searched = new List<(Stmt, TraceInfo)>();
         Stack<Stmt> _past;
         int _totalTracedLines;
         public Stack<Stmt> Stack { get { return _past; } }
@@ -56,11 +58,14 @@ namespace DynAbs
             {
                 var info = _traceReceiver.Next();
                 returnValue = GetStatement(info);
+                if (!consume && info != null)
+                    searched.Add((returnValue, info));
             }
 
             if (consume)
             {
                 _totalTracedLines++;
+                searched.Clear();
                 //#if DEBUG
                 _past.Push(returnValue);
                 //#endif
@@ -71,7 +76,29 @@ namespace DynAbs
 
         public void ReturnStatementsToBuffer(Queue<Stmt> stmts)
         {
-            buffer.Enqueue(stmts);
+            buffer.Enqueue(ReturnToReceiver(stmts));
+        }
+
+        /// <summary>
+        /// Loops are only skipped when the buffer is empty, so the events that were just received go back to the receiver
+        /// </summary>
+        /// <returns>The statements that must go to the buffer</returns>
+        Queue<Stmt> ReturnToReceiver(Queue<Stmt> stmts)
+        {
+            var returned = 0;
+            if (buffer.Count == 0 && _traceReceiver is IRewindableTraceReceiver receiver)
+            {
+                var all = stmts.ToArray();
+                while (returned < all.Length && returned < searched.Count && ReferenceEquals(all[^(returned + 1)], searched[^(returned + 1)].Stmt))
+                    returned++;
+                if (returned > 0)
+                {
+                    receiver.Return(searched.Skip(searched.Count - returned).Select(x => x.Info).ToList());
+                    stmts = new Queue<Stmt>(all.Take(all.Length - returned));
+                }
+            }
+            searched.Clear();
+            return stmts;
         }
 
         public Stmt ObserveNextStatement()
@@ -130,6 +157,29 @@ namespace DynAbs
         {
             Stack.Push(stmt);
         }
+
+        #region Loops
+        public void EnterLoop(Stmt loop)
+        {
+            (_traceReceiver as LOTraceReceiver)?.EnterLoop(new TraceInfo()
+            {
+                FileId = loop.FileId,
+                SpanStart = loop.SpanStart,
+                SpanEnd = loop.SpanEnd,
+                TraceType = loop.TraceType
+            }, buffer.Count == 0);
+        }
+
+        public bool NextLoopIteration(bool converged)
+        {
+            return (_traceReceiver as LOTraceReceiver)?.NextLoopIteration(converged, buffer.Count == 0) == true;
+        }
+
+        public void ExitLoop()
+        {
+            (_traceReceiver as LOTraceReceiver)?.ExitLoop();
+        }
+        #endregion
 
         #region Utilities
         Stmt GetStatement(TraceInfo traceInfo)

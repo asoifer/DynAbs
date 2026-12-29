@@ -94,6 +94,21 @@ namespace DynAbs
             _traceConsumer.AppendToStack(stmt);
         }
 
+        public void EnterLoop(Stmt loop)
+        {
+            _traceConsumer.EnterLoop(loop);
+        }
+
+        public bool NextLoopIteration(bool converged)
+        {
+            return _traceConsumer.NextLoopIteration(converged);
+        }
+
+        public void ExitLoop()
+        {
+            _traceConsumer.ExitLoop();
+        }
+
         public ITraceReceiver TraceReceiver { get { return _traceConsumer.TraceReceiver; } }
     }
 }

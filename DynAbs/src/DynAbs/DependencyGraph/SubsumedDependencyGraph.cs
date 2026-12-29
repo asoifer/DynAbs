@@ -1,7 +1,6 @@
 ﻿#region Usings
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
@@ -19,11 +18,11 @@ class SubsumedDependencyGraph : IDependencyGraph
 
     // Approach 4 structures
     // Given a node of the graph, we get every reachable statement
-    Dictionary<uint, ISet<Stmt>> reachableStmts = new Dictionary<uint, ISet<Stmt>>();
-    // Given a statement, we get those vertices which represent it on the graph
-    Dictionary<Stmt, ISet<uint>> stmtToRepresentingVertices = new Dictionary<Stmt, ISet<uint>>();
-    // Given a vertex, the statement it was created for (vertices reused by other statements keep their original one)
-    Dictionary<uint, Stmt> vertexOwner = new Dictionary<uint, Stmt>();
+    Dictionary<uint, StmtSet> reachableStmts = new Dictionary<uint, StmtSet>();
+    // The only vertex that reaches exactly those statements. A slice only depends on them, so other vertices would be redundant
+    Dictionary<StmtSet, uint> vertexByReachableStmts = new Dictionary<StmtSet, uint>();
+    Dictionary<Stmt, int> stmtIndexes = new Dictionary<Stmt, int>();
+    List<Stmt> stmts = new List<Stmt>();
 
     // 1 is for EXTERNAL, nextId() begins in 2.
     // External is defined in DependencyGraphStmtDescriptor.
@@ -47,7 +46,8 @@ class SubsumedDependencyGraph : IDependencyGraph
     {
         var committingVertex = DependencyGraphStmtDescriptor.VertexIdForExternal;
         var name = DependencyGraphStmtDescriptor.VertexNameForExternal;
-        reachableStmts.Add(committingVertex, new HashSet<Stmt>());
+        reachableStmts.Add(committingVertex, StmtSet.Empty);
+        vertexByReachableStmts.Add(StmtSet.Empty, committingVertex);
         graph.AddVertex(committingVertex);
         vtxIdToName.Add(committingVertex, name);
     }
@@ -58,75 +58,39 @@ class SubsumedDependencyGraph : IDependencyGraph
         // Inicialmente se actualiza el contador de la cantidad de apariciones de un statement.
         dgStmtDescriptor.UpdateStmtOcurrence(stmtBeingTreated);
 
-        // A) Dado un statement, tratamos de obtener los nodos que lo representan
-        // Si el statement que estamos tratando no tiene ningún vértice que lo represente agregamos la entrada en el diccionario
-        if (!stmtToRepresentingVertices.ContainsKey(stmtBeingTreated))
-            stmtToRepresentingVertices.Add(stmtBeingTreated, new HashSet<uint>());
-
-        // NOTA: Si uno quisiera chequear que hay un solo conjunto que cumple esta propiedad 
-        // puede utilizar SingleOrDefault en lugar de FirstOrDefault
-        // Aclaración: Si un vértice depende de un representativo no saltaría acá porque salta en el subsume y no se agrega. 
-        // Por lo tanto: Si un vértice depende de un representativo, la comparación tendrá que ser con la unión de los ejes de salida del grafo.
-        // Equal out-edges only imply equal reachable statements when x was created for this statement: a vertex
-        // reused from another statement also reaches that statement, which the new occurrence may not depend on.
-        var committingVertex = stmtToRepresentingVertices[stmtBeingTreated]
-            .FirstOrDefault(x =>
-                (dependenciesBeingAdded.Contains(x) ?
-                 dependenciesBeingAdded.SetEquals(graph.OutEdges(x).Select(y => y.Target).Union(Enumerable.Repeat(x, 1))) :
-                (stmtBeingTreated.Equals(vertexOwner[x]) && dependenciesBeingAdded.SetEquals(graph.OutEdges(x).Select(y => y.Target)))));
-
-        if (committingVertex == 0)
+        if (!stmtIndexes.TryGetValue(stmtBeingTreated, out var stmtIndex))
         {
-            ISet<Stmt> biggest = new HashSet<Stmt>();
-            foreach (var v in dependenciesBeingAdded)
-                if (reachableStmts[v].Contains(stmtBeingTreated) && biggest.Count < reachableStmts[v].Count)
-                {
-                    biggest = reachableStmts[v];
-                    committingVertex = v;
-                }
-
-            if (committingVertex != 0)
-                foreach (var w in dependenciesBeingAdded)
-                    if (w != committingVertex)
-                    {
-                        if (!reachableStmts[w].IsSubsetOf(biggest))
-                        {
-                            committingVertex = 0;
-                            break;
-                        }
-                    }
+            stmtIndexes.Add(stmtBeingTreated, stmtIndex = stmts.Count);
+            stmts.Add(stmtBeingTreated);
         }
 
-        // Si no pudimos reutilizar nada agregamos el nodo al grafo
-        // CASO CONTRARIO:
-        // Estaríamos devolviendo committingVertex en lugar del nuevo nombre para el statement actual
-        if (committingVertex == 0)
+        var reachables = StmtSet.Union(stmtIndex, dependenciesBeingAdded.Select(x => reachableStmts[x]));
+        if (!vertexByReachableStmts.TryGetValue(reachables, out var committingVertex))
         {
-            var name = dgStmtDescriptor.VertexNameForStmt(stmtBeingTreated);
             committingVertex = nextId();
-            vtxIdToName.Add(committingVertex, name);
-            vertexOwner.Add(committingVertex, stmtBeingTreated);
-
-            // Actualizamos la estructura de datos indicando que nuestro vértice representa a todos estos statements
-            var reachableStmtsFromPotentialNewVertex = new HashSet<Stmt>() { stmtBeingTreated };
-            foreach (var v in dependenciesBeingAdded)
-                reachableStmtsFromPotentialNewVertex.UnionWith(reachableStmts[v]);
-            this.reachableStmts.Add(committingVertex, reachableStmtsFromPotentialNewVertex);
-            
-            // Actualizamos el grafo
-            UpdateQuikGraph(stmtBeingTreated, dependenciesBeingAdded, committingVertex);
+            vtxIdToName.Add(committingVertex, dgStmtDescriptor.VertexNameForStmt(stmtBeingTreated));
+            reachableStmts.Add(committingVertex, reachables);
+            vertexByReachableStmts.Add(reachables, committingVertex);
+            UpdateQuikGraph(stmtBeingTreated, WithoutCovered(dependenciesBeingAdded), committingVertex);
         }
-
-        // Actualizamos la estructura que indica que el statement está representado por este vértice
-        stmtToRepresentingVertices[stmtBeingTreated].Add(committingVertex);
-
-        Debug.Assert(committingVertex != 0);
 
         lastVertexAdded = committingVertex;
         return committingVertex;
     }
 
-    void UpdateQuikGraph(Stmt stmtBeingTreated, ISet<uint> dependenciesBeingAdded, uint committingVertex)
+    /// <summary>
+    /// Discards the dependencies whose reachable statements are all reachable from another one
+    /// </summary>
+    List<uint> WithoutCovered(ISet<uint> dependencies)
+    {
+        var result = new List<uint>();
+        foreach (var v in dependencies.OrderByDescending(x => reachableStmts[x].Count))
+            if (!result.Any(x => reachableStmts[v].IsSubsetOf(reachableStmts[x])))
+                result.Add(v);
+        return result;
+    }
+
+    void UpdateQuikGraph(Stmt stmtBeingTreated, IEnumerable<uint> dependenciesBeingAdded, uint committingVertex)
     {
         // 1: Agregamos el vértice al grafo
         graph.AddVertex(committingVertex);
@@ -147,7 +111,7 @@ class SubsumedDependencyGraph : IDependencyGraph
         var currentVertex = CriteriaVertex != 0 ? CriteriaVertex : lastVertexAdded;
         var reachables = reachableStmts[currentVertex];
         // Utilizamos el comparador de File & Line porque buscamos eso en lugar de SpanStart/SpanEnd
-        var slicedStatements = new HashSet<Stmt>(reachables, new StmtFileAndLineEqualityComparer());
+        var slicedStatements = new HashSet<Stmt>(reachables.Indexes().Select(x => stmts[x]), new StmtFileAndLineEqualityComparer());
         slices.Add(slicedStatements);
 
         var convertedGraph = TranslateGraph(GraphUtils.GetSubgraph(graph, currentVertex));
